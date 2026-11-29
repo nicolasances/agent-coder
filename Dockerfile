@@ -22,6 +22,12 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o 
 RUN npm install -g @anthropic-ai/claude-code
 RUN npm install -g skills
 
+# Git push credentials (issue #16). The agent pushes with plain `git push`, and git (unlike gh)
+# doesn't read GH_TOKEN. This helper hands git the token from the environment at push time.
+# Only the helper definition is stored (in /etc/gitconfig): the token itself never touches disk.
+# Single quotes: $GH_TOKEN must be expanded when git calls the helper, not now.
+RUN git config --system credential.https://github.com.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+
 # Non-root. The agent gets no more privilege than it needs. The runner's
 # startup skills install runs as this user, so it lands in its home — not root's.
 RUN useradd -m -u 1001 agent \

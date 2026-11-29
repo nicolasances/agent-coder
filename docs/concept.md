@@ -594,6 +594,14 @@ environment: `push_branch()` uses it as a one-off authenticated push URL (never 
 to `.git/config`), and `create_pull_request()` passes it as `GH_TOKEN` in the `gh`
 subprocess's environment specifically, which `gh` reads natively.
 
+**Agent process environment, git (revised 2026-11-29, issue #16).** Since the agent owns git
+(§3.1), it needs to commit and push itself. The agent process gets:
+
+| Variable | Source | Notes |
+|---|---|---|
+| `GH_TOKEN` | secret `coding-agent-gh-token` | Read by `gh` natively, and by `git` through a credential helper set in the image (`/etc/gitconfig`) that answers `x-access-token` / `$GH_TOKEN` at push time. The token is never written to disk. |
+| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | `gh api user`, at startup | The owner of the GitHub token. Name falls back to the login, email falls back to `<id>+<login>@users.noreply.github.com`. A failed lookup is an infra failure (exit 30, nack). |
+
 `SKILLS_REPO_URL` is still not a variable *(revised 2026-11-22, issue #10)*. Skills are now
 fetched at startup, but from a fixed repo (`nicolasances/skills-coding`, `main`) hardcoded
 in `runner/skills.py`, so there is nothing to configure. See

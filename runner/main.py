@@ -4,6 +4,7 @@ from typing import Callable
 from runner.exit_codes import EXIT_INFRA_FAILURE, EXIT_OK, EXIT_TASK_FAILED, map_harness_exit, should_nack
 from runner.gcp_storage import get_object
 from runner.git.gitops import GitOps
+from runner.git.identity import lookup_git_identity
 from runner.git.pr_check import gh_runner, open_pr_exists_for_issue
 from runner.harness.harness import SECRET_NAME_CODING_AGENT_GH_TOKEN, HarnessInit
 from runner.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
@@ -75,6 +76,11 @@ def execute_task(task_id: str, guard: SigtermGuard | None = None) -> int:
         print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
 
         return EXIT_OK
+
+    # 3b. The agent commits as the owner of the GitHub token (issue #16). A failed lookup raises: infra failure, nack.
+    harness.git_identity = lookup_git_identity(gh_runner(harness.secrets[SECRET_NAME_CODING_AGENT_GH_TOKEN]))
+
+    print(f"Git identity for the agent's commits: {harness.git_identity.name} <{harness.git_identity.email}>", flush=True)
 
     # 4. Clone the repo
     git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)

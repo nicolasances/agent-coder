@@ -189,3 +189,31 @@ def test_run_task_does_not_report_a_timeout_when_the_agent_finishes_in_time():
         exit_code = harness.run_task(a_task(), timeout_seconds=30)
 
     assert exit_code == 0
+
+
+# --- Git identity in the agent's environment (issue #16) ---
+
+def test_run_task_passes_the_git_identity_to_the_agent_as_author_and_committer():
+    from runner.git.identity import GitIdentity
+
+    harness = an_initialized_harness()
+    harness.git_identity = GitIdentity(name="The Octocat", email="octo@example.com")
+
+    with patch("runner.harness.harness.subprocess.Popen", return_value=FakeProc([])) as mock_popen, patch("runner.harness.harness.put_object"):
+        harness.run_task(a_task())
+
+    env = mock_popen.call_args.kwargs["env"]
+
+    assert (env["GIT_AUTHOR_NAME"], env["GIT_AUTHOR_EMAIL"], env["GIT_COMMITTER_NAME"], env["GIT_COMMITTER_EMAIL"]) == ("The Octocat", "octo@example.com", "The Octocat", "octo@example.com")
+
+
+def test_run_task_still_passes_the_gh_token_alongside_the_git_identity():
+    from runner.git.identity import GitIdentity
+
+    harness = an_initialized_harness()
+    harness.git_identity = GitIdentity(name="The Octocat", email="octo@example.com")
+
+    with patch("runner.harness.harness.subprocess.Popen", return_value=FakeProc([])) as mock_popen, patch("runner.harness.harness.put_object"):
+        harness.run_task(a_task())
+
+    assert mock_popen.call_args.kwargs["env"]["GH_TOKEN"] == "tok-123"
