@@ -53,10 +53,10 @@ The message is a Toto envelope (the `TotoMessage` totoms publishes, e.g. from `a
 carrying the task id:
 
 ```json
-{ "timestamp": "2026.11.28 10:00:00", "cid": "…", "id": "test-task-002", "type": "taskRequested", "msg": "…", "data": { "taskId": "test-task-002" } }
+{ "timestamp": "2026.11.28 10:00:00", "cid": "…", "id": "…", "type": "taskRequested", "msg": "…", "data": { "taskId": "2026.11.29-3f9a1c7e" } }
 ```
 
-The task id names the Task File below. The topic (`agentcodertasks`) and its subscription
+The task id names the Task File below. It is minted by `ape-tasks` as `YYYY.MM.DD-<hash>` (UTC date + 8 random hex chars, e.g. `2026.11.29-3f9a1c7e`). agent-coder treats it as an opaque string and does not validate the format. The topic (`agentcodertasks`) and its subscription
 (`agentcodertasks-sub`: exactly-once delivery, exponential retry backoff, 1-day retention, no
 dead-letter topic) live in the toto project (`GCP_PID`) and are defined in `toto-terra`, with
 their IAM. KEDA and the ScaledJob are in `toto-terra-gke`.
@@ -72,7 +72,7 @@ The orchestrator writes one JSON object to
 
 ```json
 {
-    "taskId": "test-task-002",
+    "taskId": "2026.11.29-3f9a1c7e",
     "repoURL": "https://github.com/nicolasances/agent-coder.git",
     "issueURL": "https://github.com/nicolasances/agent-coder/issues/3",
     "baseBranch": "main"
@@ -132,7 +132,7 @@ message. By hand: write the Task File to GCS, then publish a Toto envelope carry
 
 ```bash
 gcloud pubsub topics publish agentcodertasks --project <toto project> \
-  --message '{"cid":"manual","type":"taskRequested","msg":"Manual run","data":{"taskId":"test-task-002"}}'
+  --message '{"cid":"manual","type":"taskRequested","msg":"Manual run","data":{"taskId":"2026.11.29-3f9a1c7e"}}'
 ```
 
 ## Running this locally
@@ -144,7 +144,7 @@ So, first build it:
 docker build . -t <your-image-tag>
 ```
 
-Then run it. Setting `TASK_ID` skips Pub/Sub, so no orchestrator or queue is needed:
+Then run it. Setting `TASK_ID` skips Pub/Sub, so no orchestrator or queue is needed. Any id works, since it is opaque: a real `YYYY.MM.DD-<hash>` id from `ape-tasks`, or an ad-hoc one such as `test-task-001` for a hand-written Task File:
 ```bash
  docker run --rm \
   -e GCP_PID="<your gcp project>" \    
@@ -154,7 +154,7 @@ Then run it. Setting `TASK_ID` skips Pub/Sub, so no orchestrator or queue is nee
   nicolasances/agent-coder
 ```
 
-e.g. 
+e.g. (an ad-hoc id, not one minted by `ape-tasks`)
 ```bash
  docker run --rm \
   -e GCP_PID="ASD" \    
