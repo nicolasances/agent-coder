@@ -423,6 +423,11 @@ as `{GCP_PID}-agents-data`, reusing the project id already needed for Secret Man
 (§4.4). One fewer variable to keep in sync, at the cost of a fixed naming convention the
 bucket itself must follow.
 
+**Task id format:** the `task_id` is minted by `ape-tasks` as `YYYY.MM.DD-<hash>` (UTC date +
+8 random hex chars, e.g. `2026.11.29-3f9a1c7e`), so a Task Folder looks like `coder/2026.11.29-3f9a1c7e/`. agent-coder
+treats it as **opaque** and does not validate the format; ad-hoc ids (`TASK_ID=test-task-002`)
+still work in local mode.
+
 **Wire format note:** the Task File's JSON keys are camelCase (`taskId`, `repoURL`,
 `issueURL`, `baseBranch`) — the table below uses the `TaskSpec` class's own (snake_case)
 attribute names, which is what `TaskSpec.from_json()` maps them to.
@@ -442,7 +447,7 @@ was redundant. That was true and beside the point: the problem was never that `p
 
 | Field | Type | Notes |
 |---|---|---|
-| `task_id` | string | Stable id from the orchestrator. Idempotency key, and must match the Task File's folder name (`coder/{task_id}/task.json`). |
+| `task_id` | string | Stable id minted by `ape-tasks` (`YYYY.MM.DD-<hash>`, opaque here). Idempotency key, and must match the Task File's folder name (`coder/{task_id}/task.json`). |
 | `repo_url` | string | HTTPS clone URL. |
 | `issue_url` | string | The GitHub issue this run implements. The only thing that varies what the agent is asked to do. |
 | `base_branch` | string | Default `main`. |
