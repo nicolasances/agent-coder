@@ -11,6 +11,9 @@ Puts the target repository's working tree at `/workspace` so the agent has somet
 - The runner does not branch, commit, push or open the PR. The agent does that through its
   skills ([`concept.md` §3.1](../concept.md#31-the-run-lifecycle)). `GitOps` also has
   `push_branch()` and `create_pull_request()` helpers, which `main()` does not currently call.
+- The clone URL is not authenticated, and the token is never put in the `origin` remote.
+  The agent's `git push` authenticates through a credential helper set up in the image
+  (see [Credentials](./credentials.md)).
 
 ## Where
 - `runner/git/gitops.py` — `GitOps.clone_repo()`
