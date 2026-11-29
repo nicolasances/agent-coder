@@ -16,6 +16,8 @@ Task File.
   `username=x-access-token` and `password=$GH_TOKEN`, read from the environment at that moment.
   It ignores `store` and `erase`. Only the helper definition is stored on disk, never the token.
   This is what lets the agent `git push` (issue #16).
+- The same token is used at startup to look up the git identity of the agent's commits: the
+  token's owner (see [Agent run](./agent-run.md)).
 - `GitOps.push_branch()` and `create_pull_request()` fetch the GitHub token lazily and never
   write it to `.git/config` or to disk.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` come from the environment.

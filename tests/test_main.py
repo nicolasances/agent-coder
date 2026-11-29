@@ -1,7 +1,7 @@
 import json
 
 from runner.exit_codes import EXIT_INFRA_FAILURE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT
-from runner.main import run_queued
+from runner.main import run_local, run_queued
 
 
 class FakeReceived:
@@ -233,10 +233,68 @@ def test_execute_task_installs_skills_before_running_the_harness():
     harness = MagicMock()
     harness.run_task.side_effect = lambda *a, **k: calls.append("run_task") or 0
 
-    with patch.object(runner_main, "install_skills", side_effect=lambda: calls.append("install_skills")), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps"), patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False):
+    with patch.object(runner_main, "install_skills", side_effect=lambda: calls.append("install_skills")), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps"), patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity"):
         mock_claude.return_value.initialize.return_value = harness
 
         exit_code = runner_main.execute_task("t1")
 
     assert exit_code == EXIT_OK
     assert calls == ["install_skills", "run_task"]
+
+
+# --- Git identity of the token owner (issue #16) ---
+
+def test_execute_task_gives_the_harness_the_identity_of_the_github_token_owner():
+    from unittest.mock import MagicMock, patch
+
+    from runner import main as runner_main
+    from runner.git.identity import GitIdentity
+
+    harness = MagicMock()
+    harness.secrets = {"coding-agent-gh-token": "tok-123"}
+    harness.run_task.return_value = 0
+    identity = GitIdentity(name="The Octocat", email="octo@example.com")
+
+    with patch.object(runner_main, "install_skills"), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps"), patch.object(runner_main, "gh_runner") as mock_gh_runner, patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity", return_value=identity) as mock_lookup:
+        mock_claude.return_value.initialize.return_value = harness
+
+        runner_main.execute_task("t1")
+
+    mock_gh_runner.assert_any_call("tok-123")
+    mock_lookup.assert_called_once_with(mock_gh_runner.return_value)
+    assert harness.git_identity == identity
+
+
+def test_a_failed_identity_lookup_is_an_infra_failure_and_the_agent_never_starts():
+    from unittest.mock import MagicMock, patch
+
+    from runner import main as runner_main
+
+    harness = MagicMock()
+    harness.secrets = {"coding-agent-gh-token": "tok-123"}
+
+    with patch.object(runner_main, "install_skills"), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps"), patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity", side_effect=RuntimeError("HTTP 401")):
+        mock_claude.return_value.initialize.return_value = harness
+
+        exit_code = run_local("t1", runner_main.execute_task)
+
+    assert exit_code == EXIT_INFRA_FAILURE
+    harness.run_task.assert_not_called()
+
+
+def test_a_failed_identity_lookup_from_the_queue_is_nacked_for_retry():
+    from unittest.mock import MagicMock, patch
+
+    from runner import main as runner_main
+
+    harness = MagicMock()
+    harness.secrets = {"coding-agent-gh-token": "tok-123"}
+    queue = FakeQueue(FakeReceived(toto_envelope("t1")))
+
+    with patch.object(runner_main, "install_skills"), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps"), patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity", side_effect=RuntimeError("HTTP 401")):
+        mock_claude.return_value.initialize.return_value = harness
+
+        exit_code = run_queued(queue, runner_main.execute_task)
+
+    assert exit_code == EXIT_INFRA_FAILURE
+    assert queue.nacked == 1

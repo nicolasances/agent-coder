@@ -7,7 +7,13 @@ the container's exit code.
 ## Behaviour
 - The prompt is fixed: `/implement issue <issueURL>`. Only the issue varies between runs.
 - The command runs with the clone as its working directory, in an environment made of the
-  container's own, the harness's variables, and `GH_TOKEN`.
+  container's own, the harness's variables, `GH_TOKEN`, and the git identity.
+- **Git identity (issue #16).** Before the clone, the runner looks up the owner of the GitHub
+  token (`gh api user`) and passes it to the agent as `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` and
+  `GIT_COMMITTER_NAME`/`GIT_COMMITTER_EMAIL`. The name is the account's name, or its login if
+  that's empty. The email is the account's public email, or
+  `<id>+<login>@users.noreply.github.com` if there is none. If the lookup fails, the run stops as
+  an infra failure (exit 30, the message is nacked) and the agent never starts.
 - Each stdout line is parsed and the LLM's message is echoed to the container's stdout.
 - Running before `initialize()` raises a `ValueError`.
 - The harness is an abstraction (`Harness`) with one implementation, `Claude`. A new CLI
@@ -16,5 +22,7 @@ the container's exit code.
 ## Where
 - `runner/harness/harness.py` — `Harness.run_task()`, `build_prompt()`
 - `runner/harness/claude.py` — `Claude`
-- Tests: `tests/harness/test_harness.py`
+- `runner/git/identity.py` — `lookup_git_identity()`, `GitIdentity`
+- `runner/main.py` — `execute_task()`, where the identity is looked up
+- Tests: `tests/harness/test_harness.py`, `tests/git/test_identity.py`, `tests/test_main.py`
 - Design: [`concept.md` §3.1, §4.1](../concept.md#31-the-run-lifecycle)

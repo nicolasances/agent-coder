@@ -8,6 +8,7 @@ from runner.gcp_storage import put_object
 from runner.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
 from runner.gcp_secrets import get_secret
+from runner.git.identity import GitIdentity
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
 
@@ -32,6 +33,7 @@ class Harness(ABC):
     initialized: bool = False
     _proc: subprocess.Popen | None = None
     harness_config: HarnessInit
+    git_identity: GitIdentity | None = None     # Who the agent's commits are from (issue #16). Set by the runner before run_task().
     base_secrets = [
         SECRET_NAME_CODING_AGENT_GH_TOKEN
     ]
@@ -137,6 +139,7 @@ class Harness(ABC):
         # General env vars, harness-agnostic
         agnostic_env = {
             "GH_TOKEN": self.secrets[SECRET_NAME_CODING_AGENT_GH_TOKEN],
+            **(self.git_identity.to_env() if self.git_identity else {}),
         }
 
         env = {**os.environ, **self.build_env(self.secrets), **agnostic_env}
