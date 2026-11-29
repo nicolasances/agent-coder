@@ -12,6 +12,9 @@ comes from the queued Task Message (queue mode) or from the `TASK_ID` environmen
   no `data.taskId`, the old raw `{"taskId": "..."}` body) is acked, logged and dropped, and the
   run exits `20`. The envelope's `cid` is logged next to the task id; a missing `cid` is fine.
 - **Local mode**: the task id is `TASK_ID`.
+- **Task id format**: `ape-tasks` mints the id as `YYYY.MM.DD-<hash>` (UTC date + 8 random hex chars,
+  e.g. `2026.11.29-3f9a1c7e`), so the Task Folder is `coder/2026.11.29-3f9a1c7e/`. agent-coder treats the id as
+  **opaque** and does not validate it; ad-hoc ids such as `test-task-002` work in local mode.
 - Reads `gs://{GCP_PID}-agents-data/coder/{taskId}/task.json`. The producer (`ape-tasks`)
   writes this file before publishing the message.
 - JSON keys are camelCase: `taskId`, `repoURL`, `issueURL` (all required) and `baseBranch`

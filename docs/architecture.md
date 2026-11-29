@@ -31,7 +31,7 @@
 
 - KEDA scales on the subscription backlog and starts pods; it does not deliver the
   message. The pod pulls exactly one message itself (synchronous pull, `max_messages=1`)
-  and reads the Task File named by its `data.taskId` from GCS. The message is a Toto
+  and reads the Task File named by its `data.taskId` from GCS (`coder/{taskId}/`, where `ape-tasks` mints the id as `YYYY.MM.DD-<hash>`, e.g. `2026.11.29-3f9a1c7e`; opaque to agent-coder). The message is a Toto
   envelope (`{timestamp, cid, id, type, msg, data}`, as totoms publishes it) of type
   `taskRequested`; anything else is acked and dropped. The envelope's `cid` is logged with the
   task id, to trace a run back to the request that queued it.
