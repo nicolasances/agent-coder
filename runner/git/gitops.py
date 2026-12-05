@@ -7,6 +7,10 @@ from runner.gcp_secrets import get_secret
 
 TARGET_DIR = "/workspace"
 
+class BaseBranchNotFoundError(Exception):
+    """The base branch of the task does not exist in the target repo. Retrying cannot fix it."""
+
+
 class GitOps: 
 
     gcp_pid: str
@@ -29,13 +33,18 @@ class GitOps:
         # Clone the repository into the target directory
         proc = subprocess.Popen(["git", "clone", "--branch", self.branch, self.repoURL, TARGET_DIR], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-        exit_code = proc.wait()
+        _, stderr = proc.communicate()
 
-        if exit_code != 0:
-            raise RuntimeError(f"Failed to clone repository {self.repoURL} on branch {self.branch}. Exit code: {exit_code}")
-        else:
-            self.local_path = TARGET_DIR
-            print(f"Successfully cloned repository {self.repoURL} on branch {self.branch} into {TARGET_DIR}")
+        if proc.returncode != 0:
+            error_output = stderr.decode(errors="replace").strip()
+
+            if "Remote branch" in error_output and "not found" in error_output:
+                raise BaseBranchNotFoundError(f"Base branch '{self.branch}' does not exist in {self.repoURL}. Check the base branch set on the task.")
+
+            raise RuntimeError(f"Failed to clone repository {self.repoURL} on branch {self.branch}: {error_output}")
+
+        self.local_path = TARGET_DIR
+        print(f"Successfully cloned repository {self.repoURL} on branch {self.branch} into {TARGET_DIR}")
 
     def push_branch(self) -> None:
 
