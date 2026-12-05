@@ -4,7 +4,10 @@ import os
 import re
 import subprocess
 
-from runner.gcp.gcp_secrets import get_secret
+from runner.gcp.gcp_secrets import SecretManager
+from runner.git.gh import gh_runner
+from runner.git.identity import GitIdentity
+from runner.harness import harness
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
 TARGET_DIR = "/workspace"
@@ -30,7 +33,7 @@ class GitOps:
             raise RuntimeError("Environment variable GCP_PID is not set.")
         
         self.gcp_pid = gcp_pid
-        self.token = get_secret(self.gcp_pid, SECRET_NAME_CODING_AGENT_GH_TOKEN)
+        self.token = SecretManager().get_secret(self.gcp_pid, SECRET_NAME_CODING_AGENT_GH_TOKEN)
 
     def clone_repo(self) -> None:
 
@@ -85,20 +88,6 @@ class GitOps:
 
         return stdout.strip()
 
-    def __gh_runner(self) -> Callable[[list[str]], str]:
-        """A function running `gh <args>` with the given token, returning stdout."""
-
-        def run_gh(args: list[str]) -> str:
-            env = {**os.environ, "GH_TOKEN": self.token}
-            result = subprocess.run(["gh", *args], capture_output=True, text=True, env=env)
-
-            if result.returncode != 0:
-                raise RuntimeError(f"gh {' '.join(args[:2])} failed with exit code {result.returncode}: {result.stderr}")
-
-            return result.stdout
-
-        return run_gh
-
     def parse_issue_url(self, issue_url: str) -> tuple[str, int]:
         """Split https://github.com/<owner>/<repo>/issues/<n> into ("owner/repo", n)."""
 
@@ -114,7 +103,7 @@ class GitOps:
 
         repo, issue_number = self.parse_issue_url(issue_url)
 
-        output = self.__gh_runner()(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,url,body,closingIssuesReferences"])
+        output = gh_runner(self.token)(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,url,body,closingIssuesReferences"])
 
         closing_keyword = re.compile(rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#{issue_number}\b", re.IGNORECASE)
 
@@ -133,3 +122,29 @@ class GitOps:
         pr = self.find_open_pr_for_issue(issue_url)
 
         return pr.get("url") if pr else None
+
+    def lookup_git_identity(self) -> GitIdentity:
+        """Look up the identity of the GitHub token's owner.
+
+        run_gh runs `gh <args>` authenticated with the token (see pr_check.gh_runner) and returns stdout.
+        """
+
+        output = gh_runner(self.token)(["api", "user"])
+
+        try:
+            user = json.loads(output)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Unexpected response from `gh api user`: not JSON ({e})") from e
+
+        login = user.get("login") if isinstance(user, dict) else None
+        user_id = user.get("id") if isinstance(user, dict) else None
+
+        if not login or user_id is None:
+            raise ValueError("Unexpected response from `gh api user`: no login or id")
+
+        name = (user.get("name") or "").strip() or login
+        email = (user.get("email") or "").strip() or f"{user_id}+{login}@users.noreply.github.com"
+
+        print(f"Git identity for the agent's commits: {name} <{email}>", flush=True)
+
+        return GitIdentity(name=name, email=email)

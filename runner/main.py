@@ -124,9 +124,7 @@ def run_started_task(task_id: str, harness, ape_tasks: ApeTasksClient) -> int:
         return EXIT_OK
 
     # 5b. The agent commits as the owner of the GitHub token (issue #16). A failed lookup raises: infra failure, nack.
-    harness.git_identity = lookup_git_identity(gh_runner(harness.secrets[SECRET_NAME_CODING_AGENT_GH_TOKEN]))
-
-    print(f"Git identity for the agent's commits: {harness.git_identity.name} <{harness.git_identity.email}>", flush=True)
+    harness.git_identity = git_ops.lookup_git_identity()
 
     # 6. Clone the repo
     try:
