@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from runner.exit_codes import EXIT_INFRA_FAILURE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT
+from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT
 from runner.main import run_local, run_queued
 
 

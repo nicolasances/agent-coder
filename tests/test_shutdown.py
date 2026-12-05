@@ -1,6 +1,6 @@
 import pytest
 
-from runner.exit_codes import EXIT_SIGTERM
+from runner.model.exit_codes import EXIT_SIGTERM
 from runner.shutdown import SigtermGuard
 
 

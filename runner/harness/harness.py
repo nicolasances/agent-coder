@@ -5,7 +5,7 @@ import subprocess
 import threading
 
 from runner.gcp.gcp_storage import put_object
-from runner.exit_codes import EXIT_TIMEOUT
+from runner.model.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
 from runner.gcp.gcp_secrets import get_secret
 from runner.git.identity import GitIdentity

@@ -1,8 +1,8 @@
 import signal
 
-from runner import error_codes
+from runner.model import error_codes
 from runner.ape_tasks import STATUS_ERRORED, utc_timestamp
-from runner.exit_codes import EXIT_SIGTERM
+from runner.model.exit_codes import EXIT_SIGTERM
 
 # Kubernetes' termination grace period is short: do not let a slow ape-tasks hold the exit.
 SIGTERM_UPDATE_TIMEOUT_SECONDS = 5
