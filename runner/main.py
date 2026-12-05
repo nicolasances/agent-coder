@@ -112,7 +112,9 @@ def run_started_task(task_id: str, harness, ape_tasks: ApeTasksClient) -> int:
     # 4. Resolve the task from its Task File in GCS
     task = resolve_task(task_id)
 
-    run_gh = gh_runner(harness.secrets[SECRET_NAME_CODING_AGENT_GH_TOKEN])
+    git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)
+
+    # run_gh = gh_runner(harness.secrets[SECRET_NAME_CODING_AGENT_GH_TOKEN])
 
     # 5. Idempotency: a redelivered message must not start a second 3 hour run for the same issue
     existing_pr_url = find_open_pr_url_for_issue(task.issue_url, run_gh)
@@ -129,7 +131,6 @@ def run_started_task(task_id: str, harness, ape_tasks: ApeTasksClient) -> int:
     print(f"Git identity for the agent's commits: {harness.git_identity.name} <{harness.git_identity.email}>", flush=True)
 
     # 6. Clone the repo
-    git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)
 
     try:
         git_ops.clone_repo()
