@@ -92,3 +92,8 @@ class Agent:
         
         except NothingToPullError as e:
             return EXIT_OK
+
+        except Exception as e:
+            print(f"Infra failure while running task '{task.task_id}': {e}", flush=True)
+            self.ape_tasks_client.report_errored(task.task_id, error_codes.INFRA_FAILURE, str(e))
+            return EXIT_INFRA_FAILURE

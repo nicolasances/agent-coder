@@ -24,15 +24,15 @@ def run_queued(heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -
     task_manager = TaskManager(task_bucket_name=agent_bucket_name)
 
     try: 
+        guard = SigtermGuard(task_manager.queue)
+        guard.install()
 
         task = task_manager.pull_task()
         
         harness = Claude().initialize(HarnessInit(agent_bucket_name, f"{AGENT_NAME}/{task.task_id}/trace.json"))
 
-        guard = SigtermGuard(task_manager.queue)
         guard.harness = harness
         guard.task_id = task.task_id
-        guard.install()
 
         # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
         heartbeat = LeaseHeartbeat(task_manager.queue.extend, heartbeat_interval_seconds)
