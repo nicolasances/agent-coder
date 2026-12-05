@@ -5,7 +5,13 @@ Puts the target repository's working tree at `/workspace` so the agent has somet
 
 ## Behaviour
 - Runs `git clone --branch <baseBranch> <repoURL> /workspace`.
-- A non-zero exit raises a `RuntimeError`.
+- git's stderr is read (`communicate()`), so no clone error is opaque (issue #18).
+- If the base branch does not exist in the repo, it raises `BaseBranchNotFoundError`:
+  `Base branch '<branch>' does not exist in <repoURL>. Check the base branch set on the task.`
+  `execute_task()` turns it into a task failure (exit 20, acked, no retry).
+- Any other non-zero exit raises a `RuntimeError` whose message includes git's stderr, e.g.
+  `Failed to clone <repoURL> on branch <branch>: fatal: repository '...' not found`. It stays an
+  infra failure (exit 30, nacked), because it may be transient.
 - On success the clone path is exposed as `GitOps.local_path` and becomes the agent's working
   directory.
 - The runner does not branch, commit, push or open the PR. The agent does that through its

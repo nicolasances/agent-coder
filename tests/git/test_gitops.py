@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
-from runner.git.gitops import GitOps
+from runner.git.gitops import BaseBranchNotFoundError, GitOps
 
 
 class FakeProc:
@@ -174,3 +174,48 @@ def test_create_pull_request_raises_if_repo_was_never_cloned():
 
     with pytest.raises(RuntimeError):
         git_ops.create_pull_request(title="Fix the bug", head="agent/t-1", base="main")
+
+
+
+class FakeCloneProc:
+    def __init__(self, returncode: int, stderr: bytes = b""):
+        self.returncode = returncode
+        self._stderr = stderr
+
+    def communicate(self):
+        return b"", self._stderr
+
+
+def test_clone_repo_raises_base_branch_not_found_with_a_clear_message_when_the_remote_branch_is_missing():
+    stderr = b"fatal: Remote branch main not found in upstream origin\n"
+
+    with patch("runner.git.gitops.subprocess.Popen", return_value=FakeCloneProc(128, stderr)), patch.dict("os.environ", {"GCP_PID": "my-project"}, clear=False):
+        git_ops = GitOps(repoURL="https://github.com/acme/widgets.git", branch="main")
+
+        with pytest.raises(BaseBranchNotFoundError) as error:
+            git_ops.clone_repo()
+
+    assert str(error.value) == "Base branch 'main' does not exist in https://github.com/acme/widgets.git. Check the base branch set on the task."
+
+
+def test_clone_repo_includes_git_stderr_in_the_error_for_any_other_failure():
+    stderr = b"fatal: repository 'https://github.com/acme/widgets.git/' not found\n"
+
+    with patch("runner.git.gitops.subprocess.Popen", return_value=FakeCloneProc(128, stderr)), patch.dict("os.environ", {"GCP_PID": "my-project"}, clear=False):
+        git_ops = GitOps(repoURL="https://github.com/acme/widgets.git", branch="main")
+
+        with pytest.raises(RuntimeError) as error:
+            git_ops.clone_repo()
+
+    assert not isinstance(error.value, BaseBranchNotFoundError)
+    assert "Failed to clone repository https://github.com/acme/widgets.git on branch main" in str(error.value)
+    assert "fatal: repository 'https://github.com/acme/widgets.git/' not found" in str(error.value)
+
+
+def test_clone_repo_sets_the_local_path_on_success():
+    with patch("runner.git.gitops.subprocess.Popen", return_value=FakeCloneProc(0)), patch.dict("os.environ", {"GCP_PID": "my-project"}, clear=False):
+        git_ops = GitOps(repoURL="https://github.com/acme/widgets.git", branch="main")
+
+        git_ops.clone_repo()
+
+    assert git_ops.local_path == "/workspace"

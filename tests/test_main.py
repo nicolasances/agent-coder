@@ -298,3 +298,60 @@ def test_a_failed_identity_lookup_from_the_queue_is_nacked_for_retry():
 
     assert exit_code == EXIT_INFRA_FAILURE
     assert queue.nacked == 1
+
+
+# --- Clone failures (issue #18) ---
+
+def test_a_missing_base_branch_is_a_task_failure_with_its_message_printed(capsys):
+    from unittest.mock import MagicMock, patch
+
+    from runner import main as runner_main
+    from runner.git.gitops import BaseBranchNotFoundError
+
+    harness = MagicMock()
+    harness.secrets = {"coding-agent-gh-token": "tok-123"}
+
+    with patch.object(runner_main, "install_skills"), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps") as mock_git_ops, patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity"):
+        mock_claude.return_value.initialize.return_value = harness
+        mock_git_ops.return_value.clone_repo.side_effect = BaseBranchNotFoundError("Base branch 'main' does not exist in https://github.com/acme/widgets.git. Check the base branch set on the task.")
+
+        exit_code = runner_main.execute_task("t1")
+
+    assert exit_code == EXIT_TASK_FAILED
+    assert "Base branch 'main' does not exist" in capsys.readouterr().out
+    harness.run_task.assert_not_called()
+
+
+def test_a_missing_base_branch_from_the_queue_is_acked_so_it_is_not_retried():
+    from unittest.mock import MagicMock, patch
+
+    from runner import main as runner_main
+    from runner.git.gitops import BaseBranchNotFoundError
+
+    harness = MagicMock()
+    harness.secrets = {"coding-agent-gh-token": "tok-123"}
+
+    with patch.object(runner_main, "install_skills"), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps") as mock_git_ops, patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity"):
+        mock_claude.return_value.initialize.return_value = harness
+        mock_git_ops.return_value.clone_repo.side_effect = BaseBranchNotFoundError("nope")
+
+        exit_code = run_local("t1", runner_main.execute_task)
+
+    assert exit_code == EXIT_TASK_FAILED
+
+
+def test_any_other_clone_error_stays_an_infra_failure():
+    from unittest.mock import MagicMock, patch
+
+    from runner import main as runner_main
+
+    harness = MagicMock()
+    harness.secrets = {"coding-agent-gh-token": "tok-123"}
+
+    with patch.object(runner_main, "install_skills"), patch.object(runner_main, "Claude") as mock_claude, patch.object(runner_main, "harness_init"), patch.object(runner_main, "resolve_task"), patch.object(runner_main, "GitOps") as mock_git_ops, patch.object(runner_main, "gh_runner"), patch.object(runner_main, "open_pr_exists_for_issue", return_value=False), patch.object(runner_main, "lookup_git_identity"):
+        mock_claude.return_value.initialize.return_value = harness
+        mock_git_ops.return_value.clone_repo.side_effect = RuntimeError("Failed to clone: network down")
+
+        exit_code = run_local("t1", runner_main.execute_task)
+
+    assert exit_code == EXIT_INFRA_FAILURE
