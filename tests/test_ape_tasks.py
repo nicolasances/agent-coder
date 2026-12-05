@@ -3,7 +3,7 @@ import json
 import urllib.error
 from unittest.mock import patch
 
-from runner.ape_tasks import ApeTasksClient, utc_timestamp
+from runner.api.ape_tasks import ApeTasksClient, utc_timestamp
 
 URL = "https://example.com/apetasks"
 

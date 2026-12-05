@@ -2,7 +2,7 @@ import os
 from typing import Callable
 
 from runner.model import error_codes
-from runner.ape_tasks import STATUS_COMPLETED, STATUS_ERRORED, STATUS_STARTED, ApeTasksClient, ape_tasks_api_url, utc_timestamp
+from runner.api.ape_tasks import STATUS_COMPLETED, STATUS_ERRORED, STATUS_STARTED, ApeTasksClient, ape_tasks_api_url, utc_timestamp
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.gcp.gcp_storage import get_object
 from runner.git.gitops import BaseBranchNotFoundError, GitOps

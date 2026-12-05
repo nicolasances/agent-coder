@@ -594,7 +594,7 @@ def test_a_failing_update_call_changes_neither_the_exit_code_nor_the_ack(ape):
 
     assert code == EXIT_OK
 
-    from runner.ape_tasks import ApeTasksClient
+    from runner.api.ape_tasks import ApeTasksClient
     import urllib.error
 
     with patch("runner.ape_tasks.urllib.request.urlopen", side_effect=urllib.error.URLError("down")), patch.object(runner_main, "ApeTasksClient", ApeTasksClient):
