@@ -175,32 +175,33 @@ def run_queued(queue: TaskQueue, execute: Callable[[str], int], heartbeat_interv
 
     try: 
         task_id = queue.pull_task_from_queue()
+
+        print(f"Pulled task '{task_id}'.", flush=True)
+
+        # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
+        heartbeat = LeaseHeartbeat(queue.extend, heartbeat_interval_seconds)
+        heartbeat.start()
+
+        try:
+            exit_code = execute(task_id)
+            
+        except Exception as e:
+            print(f"Infra failure while running task '{task_id}': {e}", flush=True)
+            exit_code = EXIT_INFRA_FAILURE
+        finally:
+            heartbeat.stop()
+
+        if should_nack(exit_code):
+            queue.nack()
+        else:
+            queue.ack()
+
+        return exit_code
     
     except MalformedMessageError as e:
         return EXIT_TASK_FAILED
     except NothingToPullError as e:
         return EXIT_OK
-
-    print(f"Pulled task '{task_id}'.", flush=True)
-
-    # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
-    heartbeat = LeaseHeartbeat(queue.extend, heartbeat_interval_seconds)
-    heartbeat.start()
-
-    try:
-        exit_code = execute(task_id)
-    except Exception as e:
-        print(f"Infra failure while running task '{task_id}': {e}", flush=True)
-        exit_code = EXIT_INFRA_FAILURE
-    finally:
-        heartbeat.stop()
-
-    if should_nack(exit_code):
-        queue.nack()
-    else:
-        queue.ack()
-
-    return exit_code
 
 def main() -> int:
 

@@ -59,7 +59,7 @@ class TaskQueue:
 
         return ReceivedTask(received.ack_id, received.message.data.decode("utf-8"))
 
-    def pull_task_from_queue(self) -> str | None: 
+    def pull_task_from_queue(self) -> str: 
         """Pull one task from the queue and return its taskId, or None if the subscription is empty."""
 
         received = self.pull_one()
