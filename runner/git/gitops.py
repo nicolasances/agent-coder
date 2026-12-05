@@ -1,11 +1,14 @@
 from collections.abc import Callable
+import json
 import os
+import re
 import subprocess
 
 from runner.gcp.gcp_secrets import get_secret
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
 TARGET_DIR = "/workspace"
+ISSUE_URL_PATTERN = re.compile(r"^https://github\.com/([^/]+/[^/]+)/issues/(\d+)/?$")
 
 class BaseBranchNotFoundError(Exception):
     """The base branch of the task does not exist in the target repo. Retrying cannot fix it."""
@@ -95,3 +98,38 @@ class GitOps:
             return result.stdout
 
         return run_gh
+
+    def parse_issue_url(self, issue_url: str) -> tuple[str, int]:
+        """Split https://github.com/<owner>/<repo>/issues/<n> into ("owner/repo", n)."""
+
+        match = ISSUE_URL_PATTERN.match(issue_url)
+
+        if not match:
+            raise ValueError(f"Not a GitHub issue URL: {issue_url}")
+
+        return match.group(1), int(match.group(2))
+
+    def find_open_pr_for_issue(self, issue_url: str) -> dict | None:
+        """The open PR linked to the issue, or None."""
+
+        repo, issue_number = self.parse_issue_url(issue_url)
+
+        output = self.__gh_runner()(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,url,body,closingIssuesReferences"])
+
+        closing_keyword = re.compile(rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#{issue_number}\b", re.IGNORECASE)
+
+        for pr in json.loads(output):
+            linked = [ref.get("number") for ref in pr.get("closingIssuesReferences") or []]
+
+            if issue_number in linked or closing_keyword.search(pr.get("body") or ""):
+                return pr
+
+        return None
+
+
+    def find_open_pr_url_for_issue(self, issue_url: str) -> str | None:
+        """The URL of the open PR linked to the issue, or None."""
+
+        pr = self.find_open_pr_for_issue(issue_url)
+
+        return pr.get("url") if pr else None

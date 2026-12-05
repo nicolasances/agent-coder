@@ -114,10 +114,8 @@ def run_started_task(task_id: str, harness, ape_tasks: ApeTasksClient) -> int:
 
     git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)
 
-    # run_gh = gh_runner(harness.secrets[SECRET_NAME_CODING_AGENT_GH_TOKEN])
-
     # 5. Idempotency: a redelivered message must not start a second 3 hour run for the same issue
-    existing_pr_url = find_open_pr_url_for_issue(task.issue_url, run_gh)
+    existing_pr_url = git_ops.find_open_pr_url_for_issue(task.issue_url)
 
     if existing_pr_url:
         print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
@@ -131,7 +129,6 @@ def run_started_task(task_id: str, harness, ape_tasks: ApeTasksClient) -> int:
     print(f"Git identity for the agent's commits: {harness.git_identity.name} <{harness.git_identity.email}>", flush=True)
 
     # 6. Clone the repo
-
     try:
         git_ops.clone_repo()
     except BaseBranchNotFoundError as e:
@@ -146,7 +143,7 @@ def run_started_task(task_id: str, harness, ape_tasks: ApeTasksClient) -> int:
 
     # 8. Report the outcome
     if exit_code == EXIT_OK:
-        pr_url = find_open_pr_url_for_issue(task.issue_url, run_gh)
+        pr_url = git_ops.find_open_pr_url_for_issue(task.issue_url)
 
         if pr_url:
             report_completed(ape_tasks, task_id, task, pr_url)
