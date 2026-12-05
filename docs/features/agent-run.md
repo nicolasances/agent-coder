@@ -17,6 +17,10 @@ the container's exit code.
 - **Missing base branch (issue #18).** If the clone fails because the base branch does not exist,
   the message is printed to stdout and the run ends with exit 20 (task failure, acked): a retry
   cannot fix it. Other clone errors remain infra failures (exit 30, nacked).
+- **Status reporting (issue #20).** The exit code drives the final update to ape-tasks: after
+  exit 0 the runner looks up the open PR for the issue and posts `COMPLETED` with its URL (or
+  `ERRORED` / `PR_NOT_FOUND`); any other code posts `ERRORED` with the matching error code. See
+  [Task status updates](./task-status-updates.md).
 - Each stdout line is parsed and the LLM's message is echoed to the container's stdout.
 - Running before `initialize()` raises a `ValueError`.
 - The harness is an abstraction (`Harness`) with one implementation, `Claude`. A new CLI
