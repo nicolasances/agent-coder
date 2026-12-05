@@ -13,8 +13,15 @@ import os
 
 from google.cloud import pubsub_v1
 
+from runner.model.task_message import TaskMessage
+
 LEASE_SECONDS = 600  # Pub/Sub's maximum ack deadline.
 
+class NothingToPullError(Exception):
+    """Nothing to pull from the queue"""
+
+class MalformedMessageError(Exception):
+    """The message pulled from the queue is malformed and cannot be processed."""
 
 class ReceivedTask:
     def __init__(self, ack_id: str, data: str):
@@ -51,6 +58,26 @@ class TaskQueue:
         self.ack_id = received.ack_id
 
         return ReceivedTask(received.ack_id, received.message.data.decode("utf-8"))
+
+    def pull_task_from_queue(self) -> str | None: 
+        """Pull one task from the queue and return its taskId, or None if the subscription is empty."""
+
+        received = self.pull_one()
+
+        if received is None:
+            print("Nothing to pull: the subscription is empty. Exiting.", flush=True)
+            raise NothingToPullError("No task to pull from the queue.")
+
+        try:
+            message = TaskMessage.from_json(received.data)
+            
+        except ValueError as e:
+            # Redelivering a malformed message can never fix it.
+            print(f"Dropping malformed message: {e}", flush=True)
+            self.ack()
+            raise MalformedMessageError(f"Dropping malformed message: {e}")
+
+        return message.task_id
 
     def ack(self) -> bool:
         if not self.ack_id:

@@ -12,7 +12,7 @@ from runner.harness.harness import SECRET_NAME_APE_API_KEY, SECRET_NAME_CODING_A
 from runner.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.model.task import TaskSpec
 from runner.model.task_message import TaskMessage
-from runner.pubsub.task_queue import TaskQueue
+from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.shutdown import SigtermGuard
 from runner.skills import SkillsInstallError, install_skills
 
@@ -173,26 +173,15 @@ def run_local(task_id: str, execute: Callable[[str], int]) -> int:
 def run_queued(queue: TaskQueue, execute: Callable[[str], int], heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> int:
     """Pull one task, run it, and ack or nack the message by outcome."""
 
-    received = queue.pull_one()
-
-    if received is None:
-        print("Nothing to pull: the subscription is empty. Exiting.", flush=True)
-
+    try: 
+        task_id = queue.pull_task_from_queue()
+    
+    except MalformedMessageError as e:
+        return EXIT_TASK_FAILED
+    except NothingToPullError as e:
         return EXIT_OK
 
-    try:
-        message = TaskMessage.from_json(received.data)
-    except ValueError as e:
-        # Redelivering a malformed message can never fix it.
-        print(f"Dropping malformed message: {e}", flush=True)
-        queue.ack()
-
-        return EXIT_TASK_FAILED
-
-    task_id = message.task_id
-
-    # The cid links this run to the request that queued it (e.g. in ape-tasks' logs).
-    print(f"Pulled task '{task_id}' (cid: {message.cid}).", flush=True)
+    print(f"Pulled task '{task_id}'.", flush=True)
 
     # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
     heartbeat = LeaseHeartbeat(queue.extend, heartbeat_interval_seconds)
