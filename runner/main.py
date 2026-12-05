@@ -168,7 +168,7 @@ def run_local(task_id: str, execute: Callable[[str], int]) -> int:
 
         return EXIT_INFRA_FAILURE
 
-def run_queued(queue: TaskQueue, execute: Callable[[str], int], heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> int:
+def run_queued(queue: TaskQueue, guard: SigtermGuard, heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> int:
     """Pull one task, run it, and ack or nack the message by outcome."""
 
     try: 
@@ -181,7 +181,7 @@ def run_queued(queue: TaskQueue, execute: Callable[[str], int], heartbeat_interv
         heartbeat.start()
 
         try:
-            exit_code = execute(task_id)
+            exit_code = execute_task(task_id, guard)
             
         except Exception as e:
             print(f"Infra failure while running task '{task_id}': {e}", flush=True)
@@ -216,7 +216,7 @@ def main() -> int:
     guard = SigtermGuard(queue)
     guard.install()
 
-    return run_queued(queue, lambda task_id: execute_task(task_id, guard))
+    return run_queued(queue, guard)
 
 
 if __name__ == "__main__":
