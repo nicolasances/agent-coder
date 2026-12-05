@@ -607,7 +607,7 @@ def test_a_failing_update_call_changes_neither_the_exit_code_nor_the_ack(ape):
 
 
 def test_the_guard_learns_the_task_id_and_client_once_started(ape):
-    from runner.shutdown import SigtermGuard
+    from runner.util.shutdown import SigtermGuard
 
     guard = SigtermGuard(None)
 

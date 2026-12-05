@@ -9,11 +9,11 @@ from runner.git.gitops import BaseBranchNotFoundError, GitOps
 from runner.git.identity import lookup_git_identity
 from runner.git.pr_check import find_open_pr_url_for_issue, gh_runner
 from runner.harness.harness import SECRET_NAME_APE_API_KEY, SECRET_NAME_CODING_AGENT_GH_TOKEN, HarnessInit
-from runner.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
+from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.model.task import TaskSpec
 from runner.model.task_message import TaskMessage
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
-from runner.shutdown import SigtermGuard
+from runner.util.shutdown import SigtermGuard
 from runner.skills import SkillsInstallError, install_skills
 
 from .harness.claude import Claude

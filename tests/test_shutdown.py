@@ -1,7 +1,7 @@
 import pytest
 
 from runner.model.exit_codes import EXIT_SIGTERM
-from runner.shutdown import SigtermGuard
+from runner.util.shutdown import SigtermGuard
 
 
 class FakeQueue:
