@@ -80,3 +80,39 @@ def test_it_asks_gh_for_open_prs_of_the_issues_repo():
     assert args[:3] == ["pr", "list", "--repo"]
     assert "acme/widgets" in args
     assert "open" in args
+
+
+# --- PR URL lookup (issue #20) ---
+
+def test_the_url_of_the_pr_linked_to_the_issue_is_returned():
+    from runner.git.pr_check import find_open_pr_url_for_issue
+
+    prs = [{"number": 3, "url": "https://github.com/acme/widgets/pull/3", "body": "", "closingIssuesReferences": [{"number": 8}]}]
+
+    assert find_open_pr_url_for_issue(ISSUE_URL, gh_returning(prs)) == "https://github.com/acme/widgets/pull/3"
+
+
+def test_the_url_of_a_pr_with_a_closing_keyword_in_its_body_is_returned():
+    from runner.git.pr_check import find_open_pr_url_for_issue
+
+    prs = [{"number": 4, "url": "https://github.com/acme/widgets/pull/4", "body": "Closes #8", "closingIssuesReferences": []}]
+
+    assert find_open_pr_url_for_issue(ISSUE_URL, gh_returning(prs)) == "https://github.com/acme/widgets/pull/4"
+
+
+def test_no_pr_url_when_no_open_pr_is_linked_to_the_issue():
+    from runner.git.pr_check import find_open_pr_url_for_issue
+
+    prs = [{"number": 5, "url": "https://github.com/acme/widgets/pull/5", "body": "Closes #9", "closingIssuesReferences": []}]
+
+    assert find_open_pr_url_for_issue(ISSUE_URL, gh_returning(prs)) is None
+
+
+def test_the_pr_listing_asks_gh_for_the_url():
+    from runner.git.pr_check import find_open_pr_url_for_issue
+
+    run_gh = gh_returning([])
+
+    find_open_pr_url_for_issue(ISSUE_URL, run_gh)
+
+    assert "url" in run_gh.calls[0][-1].split(",")

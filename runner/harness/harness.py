@@ -11,6 +11,7 @@ from runner.gcp_secrets import get_secret
 from runner.git.identity import GitIdentity
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
+SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
 
 # How long stop() waits for the agent to exit after SIGTERM before it SIGKILLs it.
 STOP_GRACE_SECONDS = 10
@@ -35,7 +36,8 @@ class Harness(ABC):
     harness_config: HarnessInit
     git_identity: GitIdentity | None = None     # Who the agent's commits are from (issue #16). Set by the runner before run_task().
     base_secrets = [
-        SECRET_NAME_CODING_AGENT_GH_TOKEN
+        SECRET_NAME_CODING_AGENT_GH_TOKEN,
+        SECRET_NAME_APE_API_KEY,
     ]
 
     def __init__(self, model: str | None = None): 

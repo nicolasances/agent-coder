@@ -1,3 +1,4 @@
+import pytest
 from unittest.mock import patch
 
 from runner.harness.harness import Harness, HarnessInit
@@ -217,3 +218,32 @@ def test_run_task_still_passes_the_gh_token_alongside_the_git_identity():
         harness.run_task(a_task())
 
     assert mock_popen.call_args.kwargs["env"]["GH_TOKEN"] == "tok-123"
+
+
+# --- ape-tasks API key (issue #20) ---
+
+def test_the_ape_tasks_api_key_is_fetched_with_the_other_secrets_at_init():
+    fetched = []
+
+    def fake_get_secret(project_id, secret_name):
+        fetched.append(secret_name)
+
+        return "value"
+
+    with patch("runner.harness.harness.get_secret", side_effect=fake_get_secret), patch.dict("os.environ", {"GCP_PID": "my-project"}, clear=False):
+        harness = RecordingHarness().initialize(HarnessInit(agent_data_bucket="a-bucket", trace_object_path="coder/t-1/trace.json"))
+
+    assert "agent-coder-ape-api-key" in fetched
+    assert harness.secrets["agent-coder-ape-api-key"] == "value"
+
+
+def test_a_failure_to_fetch_the_ape_tasks_api_key_aborts_the_init():
+    def fake_get_secret(project_id, secret_name):
+        if secret_name == "agent-coder-ape-api-key":
+            raise RuntimeError("permission denied")
+
+        return "value"
+
+    with patch("runner.harness.harness.get_secret", side_effect=fake_get_secret), patch.dict("os.environ", {"GCP_PID": "my-project"}, clear=False):
+        with pytest.raises(RuntimeError):
+            RecordingHarness().initialize(HarnessInit(agent_data_bucket="a-bucket", trace_object_path="coder/t-1/trace.json"))
