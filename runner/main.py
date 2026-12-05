@@ -56,12 +56,19 @@ def run_queued(heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -
         return exit_code
     
     except MalformedMessageError as e:
-        return EXIT_TASK_FAILED
+        exit_code = EXIT_TASK_FAILED
     except NothingToPullError as e:
-        return EXIT_OK
+        exit_code = EXIT_OK
     except Exception as e:
         print(f"Failure while running task: {e}", flush=True)
-        return EXIT_INFRA_FAILURE
+        exit_code = EXIT_INFRA_FAILURE
+
+    if should_nack(exit_code):
+        task_manager.queue.nack()
+    else:
+        task_manager.queue.ack()
+
+    return exit_code
 
 def main() -> int:
     return run_queued()
