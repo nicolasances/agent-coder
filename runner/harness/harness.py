@@ -8,6 +8,7 @@ from runner.gcp.gcp_storage import put_object
 from runner.model.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
 from runner.git.identity import GitIdentity
+from runner.gcp.gcp_secrets import SecretManager
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
 SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
@@ -77,6 +78,7 @@ class Harness(ABC):
         This method can be overridden by subclasses to perform any setup or initialization required before running the harness command. 
         """
         project_id = os.environ.get("GCP_PID")
+        secrets_manager = SecretManager()
 
         secrets = {}
 
@@ -87,7 +89,7 @@ class Harness(ABC):
         for secret_name in harness_secrets_names: 
 
             try: 
-                secret_value = get_secret(project_id, secret_name)  # type: ignore
+                secret_value = secrets_manager.get_secret(project_id, secret_name)  # type: ignore
                 secrets[secret_name] = secret_value
 
                 print(f"Loaded secret '{secret_name}' from GCP Secret Manager.")
