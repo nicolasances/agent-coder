@@ -14,6 +14,9 @@ the container's exit code.
   that's empty. The email is the account's public email, or
   `<id>+<login>@users.noreply.github.com` if there is none. If the lookup fails, the run stops as
   an infra failure (exit 30, the message is nacked) and the agent never starts.
+- **Missing base branch (issue #18).** If the clone fails because the base branch does not exist,
+  the message is printed to stdout and the run ends with exit 20 (task failure, acked): a retry
+  cannot fix it. Other clone errors remain infra failures (exit 30, nacked).
 - Each stdout line is parsed and the LLM's message is echoed to the container's stdout.
 - Running before `initialize()` raises a `ValueError`.
 - The harness is an abstraction (`Harness`) with one implementation, `Claude`. A new CLI
