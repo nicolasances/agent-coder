@@ -77,6 +77,8 @@ class TaskQueue:
             self.ack()
             raise MalformedMessageError(f"Dropping malformed message: {e}")
 
+        print(f"Pulled task '{message.task_id}'.", flush=True)
+
         return message.task_id
 
     def ack(self) -> bool:

@@ -10,36 +10,35 @@ import os
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from runner.model import error_codes
+from runner.gcp.gcp_secrets import SecretManager
+from runner.model.task import TaskSpec
 
 STATUS_STARTED = "STARTED"
 STATUS_COMPLETED = "COMPLETED"
 STATUS_ERRORED = "ERRORED"
 
 DEFAULT_TIMEOUT_SECONDS = 10
-
+SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
 ENV_APE_TASKS_API_URL = "APE_TASKS_API_URL"
-
-
-def ape_tasks_api_url() -> str:
-    """Base URL of ape-tasks, including /apetasks. Missing is a configuration error (exit 30)."""
-
-    url = os.environ.get(ENV_APE_TASKS_API_URL)
-
-    if not url:
-        raise RuntimeError(f"Environment variable {ENV_APE_TASKS_API_URL} is not set.")
-
-    return url
-
 
 def utc_timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-
 class ApeTasksClient:
 
-    def __init__(self, base_url: str, api_key: str):
-        self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
+    def __init__(self):
+        self.gcp_pid = os.environ.get("GCP_PID")
+        url = os.environ.get(ENV_APE_TASKS_API_URL)
+
+        if not self.gcp_pid: 
+            raise RuntimeError("Environment variable GCP_PID is not set.")
+        if not url:
+            raise RuntimeError(f"Environment variable {ENV_APE_TASKS_API_URL} is not set.")
+
+        self.base_url = url.rstrip("/")
+        self.api_key = SecretManager().get_secret(self.gcp_pid, SECRET_NAME_APE_API_KEY)
+
 
     def post_update(self, task_id: str, status: str, payload: dict, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> bool:
         """POST one status update. One attempt, no retries. Returns whether it was accepted."""
@@ -65,3 +64,12 @@ class ApeTasksClient:
         print(f"Posted ape-tasks update '{status}' for task '{task_id}'.", flush=True)
 
         return True
+
+    def report_errored(self, task_id: str, error_code: str, message: str | None = None, **kwargs) -> None:
+        """Post ERRORED. Best effort: the client logs a failure and never raises."""
+
+        self.post_update(task_id, STATUS_ERRORED, {"timestamp": utc_timestamp(), "errorCode": error_code, "errorMessage": message or error_codes.ERROR_MESSAGES[error_code]}, **kwargs)
+
+    def report_completed(self, task_id: str, task: TaskSpec, pr_url: str) -> None:
+
+        self.post_update(task_id, STATUS_COMPLETED, {"timestamp": utc_timestamp(), "info": {"issueURL": task.issue_url, "repoURL": task.repo_url, "prURL": pr_url}})

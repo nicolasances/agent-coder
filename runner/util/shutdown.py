@@ -1,7 +1,8 @@
 import signal
 
+from runner.harness.harness import Harness
 from runner.model import error_codes
-from runner.api.ape_tasks import STATUS_ERRORED, utc_timestamp
+from runner.api.ape_tasks import STATUS_ERRORED, utc_timestamp, ApeTasksClient
 from runner.model.exit_codes import EXIT_SIGTERM
 
 # Kubernetes' termination grace period is short: do not let a slow ape-tasks hold the exit.
@@ -15,11 +16,13 @@ class SigtermGuard:
     SystemExit is not an Exception, so it is not swallowed by the run's `except Exception`
     and the run cannot go on to ack the message it just nacked.
     """
+    harness: Harness | None
+    task_id: str | None
 
     def __init__(self, queue):
         self.queue = queue  # None in local mode: nothing to nack.
         self.harness = None  # Set once the agent exists.
-        self.ape_tasks = None  # Set once the ape-tasks client exists.
+        self.ape_tasks = ApeTasksClient()  # Set once the ape-tasks client exists.
         self.task_id = None  # Set together with the client. Without it nothing is reported.
 
     def install(self) -> None:

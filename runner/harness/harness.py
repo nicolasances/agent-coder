@@ -7,7 +7,6 @@ import threading
 from runner.gcp.gcp_storage import put_object
 from runner.model.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
-from runner.gcp.gcp_secrets import get_secret
 from runner.git.identity import GitIdentity
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
