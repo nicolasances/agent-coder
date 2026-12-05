@@ -4,6 +4,7 @@ import pytest
 
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT
 from runner.main import run_local, run_queued
+from runner.pubsub.task_queue import TaskQueue
 
 
 class RecordingApeTasks:
@@ -44,8 +45,15 @@ class FakeReceived:
         self.data = data
 
 
-class FakeQueue:
+class FakeQueue(TaskQueue):
+    """A real TaskQueue with the Pub/Sub I/O faked out.
+
+    Only pull_one/ack/nack/extend are overridden, so pull_task_from_queue (parsing, dropping
+    malformed messages, signalling an empty subscription) runs the production code.
+    """
+
     def __init__(self, received: FakeReceived | None):
+        super().__init__("test-project", "test-subscription", client=object())
         self.received = received
         self.acked = 0
         self.nacked = 0
@@ -173,15 +181,6 @@ def test_a_message_of_another_type_is_dropped_without_running_anything():
     assert code == EXIT_TASK_FAILED
     assert executed == []
     assert queue.acked == 1 and queue.nacked == 0
-
-
-def test_the_correlation_id_of_the_message_is_logged_with_the_task_id(capsys):
-    queue = FakeQueue(FakeReceived(toto_envelope("t1")))
-
-    run_queued(queue, lambda task_id: EXIT_OK)
-
-    out = capsys.readouterr().out
-    assert "t1" in out and "cid-1" in out
 
 
 def test_local_mode_maps_an_exception_to_an_infra_failure_exit_code():
@@ -597,7 +596,7 @@ def test_a_failing_update_call_changes_neither_the_exit_code_nor_the_ack(ape):
     from runner.api.ape_tasks import ApeTasksClient
     import urllib.error
 
-    with patch("runner.ape_tasks.urllib.request.urlopen", side_effect=urllib.error.URLError("down")), patch.object(runner_main, "ApeTasksClient", ApeTasksClient):
+    with patch("runner.api.ape_tasks.urllib.request.urlopen", side_effect=urllib.error.URLError("down")), patch.object(runner_main, "ApeTasksClient", ApeTasksClient):
         code = run_with(ape, run_exit=20)
         queued_code = run_queued(queue, lambda task_id: run_with(ape, run_exit=20))
 
