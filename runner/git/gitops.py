@@ -2,7 +2,7 @@
 import os
 import subprocess
 
-from runner.gcp_secrets import get_secret
+from runner.gcp.gcp_secrets import get_secret
 
 
 TARGET_DIR = "/workspace"
