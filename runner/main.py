@@ -14,7 +14,7 @@ from runner.model.task import TaskSpec
 from runner.model.task_message import TaskMessage
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.shutdown import SigtermGuard
-from runner.skills import SkillsInstallError, install_skills
+from runner.util.skills import SkillsInstallError, install_skills
 
 from .harness.claude import Claude
 

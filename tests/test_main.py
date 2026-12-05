@@ -248,7 +248,7 @@ def test_execute_task_exits_30_and_never_starts_the_agent_when_skills_install_fa
     from unittest.mock import MagicMock, patch
 
     from runner import main as runner_main
-    from runner.skills import SkillsInstallError
+    from runner.util.skills import SkillsInstallError
 
     harness = MagicMock()
 
@@ -502,7 +502,7 @@ def test_a_task_file_that_cannot_be_resolved_posts_errored_infra_failure(ape):
 
 
 def test_a_failed_skills_install_posts_errored_skills_install_failed(ape):
-    from runner.skills import SkillsInstallError
+    from runner.util.skills import SkillsInstallError
 
     code = run_with(ape, install_skills=SkillsInstallError("npx exploded"))
 

@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
-from runner.skills import SKILLS_REPO, SkillsInstallError, install_skills
+from runner.util.skills import SKILLS_REPO, SkillsInstallError, install_skills
 
 
 class FakeCompleted:
