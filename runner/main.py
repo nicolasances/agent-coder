@@ -3,7 +3,7 @@ from typing import Callable
 
 from runner.exit_codes import EXIT_INFRA_FAILURE, EXIT_OK, EXIT_TASK_FAILED, map_harness_exit, should_nack
 from runner.gcp_storage import get_object
-from runner.git.gitops import GitOps
+from runner.git.gitops import BaseBranchNotFoundError, GitOps
 from runner.git.identity import lookup_git_identity
 from runner.git.pr_check import gh_runner, open_pr_exists_for_issue
 from runner.harness.harness import SECRET_NAME_CODING_AGENT_GH_TOKEN, HarnessInit
@@ -51,7 +51,7 @@ def execute_task(task_id: str, guard: SigtermGuard | None = None) -> int:
     """Run one task end to end and return its exit code (docs/concept.md §4.5).
 
     Any exception raised here (GCS, Secret Manager, clone, ...) is an infra failure;
-    the caller maps it to exit 30.
+    the caller maps it to exit 30. The exception is a missing base branch, which is a task failure (exit 20).
     """
 
     # 0. Install the latest skills. Without them the agent must not start: /implement etc. would be missing.
@@ -85,7 +85,13 @@ def execute_task(task_id: str, guard: SigtermGuard | None = None) -> int:
     # 4. Clone the repo
     git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)
 
-    git_ops.clone_repo()
+    try:
+        git_ops.clone_repo()
+    except BaseBranchNotFoundError as e:
+        # A missing base branch cannot fix itself: fail the task (ack) instead of retrying for a day
+        print(e, flush=True)
+
+        return EXIT_TASK_FAILED
 
     # 5. Build and run the command in the cloned repo, tracing every stdout line to GCS
     return map_harness_exit(harness.run_task(task, workdir=git_ops.local_path, timeout_seconds=task_timeout_seconds()))
