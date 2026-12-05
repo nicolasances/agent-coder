@@ -1,10 +1,9 @@
 
 import os
 
-from runner.main import AGENT_NAME
+from runner.agent import AGENT_NAME
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import TaskQueue
-from runner.util.lease import LeaseHeartbeat
 from runner.gcp.gcp_storage import get_object
 
 HEARTBEAT_INTERVAL_SECONDS = 300

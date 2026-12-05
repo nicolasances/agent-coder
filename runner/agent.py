@@ -1,9 +1,7 @@
 
 import os
 
-from runner.harness.claude import Claude
-from runner.harness.harness import Harness, HarnessInit
-from runner.main import task_timeout_seconds
+from runner.harness.harness import Harness
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
 from runner.api.ape_tasks import STATUS_COMPLETED, STATUS_ERRORED, STATUS_STARTED, ApeTasksClient, utc_timestamp
@@ -24,11 +22,12 @@ EXIT_CODE_TO_ERROR_CODE = {
 
 class Agent: 
 
-    def __init__(self, harness: Harness): 
+    def __init__(self, harness: Harness, timeout_seconds: int): 
 
         self.agent_bucket = f"{os.environ.get('GCP_PID')}-agents-data"
         self.ape_tasks_client = ApeTasksClient()
         self.harness = harness
+        self.timeout_seconds = timeout_seconds
 
     def run(self, task: TaskSpec) -> int: 
 
@@ -56,7 +55,9 @@ class Agent:
             git_ops.clone_repo()
 
             # 7. Build and run the command in the cloned repo, tracing every stdout line to GCS
-            exit_code = map_harness_exit(self.harness.run_task(task, workdir=git_ops.local_path, timeout_seconds=task_timeout_seconds()))
+            harness_exist_code = self.harness.run_task(task, workdir=git_ops.local_path, timeout_seconds=self.timeout_seconds)
+
+            exit_code = map_harness_exit(harness_exist_code)
 
             # 8. Report the outcome
             if exit_code == EXIT_OK:

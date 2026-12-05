@@ -43,7 +43,7 @@ def run_queued(queue: TaskQueue, heartbeat_interval_seconds: float = HEARTBEAT_I
         heartbeat.start()
 
         try:
-            exit_code = Agent(harness).run(task)
+            exit_code = Agent(harness, task_timeout_seconds()).run(task)
             
         except Exception as e:
             print(f"Infra failure while running task '{task.task_id}': {e}", flush=True)
