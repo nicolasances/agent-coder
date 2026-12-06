@@ -4,14 +4,13 @@ import os
 from runner.harness.harness import Harness
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
-from runner.api.ape_tasks import STATUS_COMPLETED, STATUS_ERRORED, STATUS_STARTED, ApeTasksClient, utc_timestamp
+from runner.api.ape_tasks import STATUS_STARTED, ApeTasksClient, utc_timestamp
 from runner.util.skills import SkillsInstallError, install_skills
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.model import error_codes
 from runner.git.gitops import BaseBranchNotFoundError, GitOps
 
 SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
-AGENT_NAME = "coder"
 EXIT_CODE_TO_ERROR_CODE = {
     EXIT_NO_CHANGE: error_codes.NO_CHANGE,
     EXIT_TASK_FAILED: error_codes.TASK_FAILED,

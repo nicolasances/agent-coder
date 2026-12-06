@@ -1,7 +1,8 @@
 import os
 from typing import Callable
 
-from runner.agent import Agent, AGENT_NAME
+from runner.agent import Agent
+from runner.api.storage.agent_data import TaskDataStorage
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.harness.harness import HarnessInit
 from runner.task.task import TaskManager
@@ -13,67 +14,61 @@ from .harness.claude import Claude
 
 # Internal bound on one run (US-05). Kubernetes' activeDeadlineSeconds (3h15m) is only the backstop.
 DEFAULT_TASK_TIMEOUT_SECONDS = 10800
+AGENT_NAME = "coder"
 
-def task_timeout_seconds() -> int:
-    return int(os.environ.get("TASK_TIMEOUT_SECONDS", DEFAULT_TASK_TIMEOUT_SECONDS))
 
-def run_queued(heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS) -> int:
-    """Pull one task, run it, and ack or nack the message by outcome."""
-    
-    agent_bucket_name = f"{os.environ.get('GCP_PID')}-agents-data"
-    task_manager = TaskManager(task_bucket_name=agent_bucket_name)
+class Runner: 
 
-    try: 
-        guard = SigtermGuard(task_manager.queue)
-        guard.install()
-
-        task = task_manager.pull_task()
+    def __init__(self): 
+        self.task_timeout = int(os.environ.get("TASK_TIMEOUT_SECONDS", DEFAULT_TASK_TIMEOUT_SECONDS))
+        self.agent_bucket_name = f"{os.environ.get('GCP_PID')}-agents-data"
         
-        harness = Claude().initialize(HarnessInit(agent_bucket_name, f"{AGENT_NAME}/{task.task_id}/trace.json"))
+        self.task_manager = TaskManager(task_bucket_name=self.agent_bucket_name)
+        
+        self.sigterm_guard = SigtermGuard(self.task_manager.queue)
+        self.sigterm_guard.install()
 
-        guard.harness = harness
-        guard.task_id = task.task_id
 
-        # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
-        heartbeat = LeaseHeartbeat(task_manager.queue.extend, heartbeat_interval_seconds)
-        heartbeat.start()
-
-        try:
-            exit_code = Agent(harness, task_timeout_seconds()).run(task)
+    def run(self): 
+        """Pull one task, run it, and ack or nack the message by outcome."""
+        try: 
+            task = self.task_manager.pull_task()
             
+            task_data_storage = TaskDataStorage(agent_name=AGENT_NAME, task_id=task.task_id)
+            
+            harness = Claude().initialize(HarnessInit(task_data_storage))
+
+            self.sigterm_guard.harness = harness
+            self.sigterm_guard.task_id = task.task_id
+
+            # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
+            heartbeat = LeaseHeartbeat(self.task_manager.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
+            heartbeat.start()
+
+            exit_code = Agent(harness, self.task_timeout).run(task)
+                
+        except MalformedMessageError as e:
+            exit_code = EXIT_TASK_FAILED
+        except NothingToPullError as e:
+            exit_code = EXIT_OK
         except Exception as e:
-            print(f"Infra failure while running task '{task.task_id}': {e}", flush=True)
+            print(f"Failure while running task: {e}", flush=True)
             exit_code = EXIT_INFRA_FAILURE
+        finally: 
+            if heartbeat:
+                heartbeat.stop()
 
-        finally:
-            heartbeat.stop()
-
-        if should_nack(exit_code):
-            task_manager.queue.nack()
-        else:
-            task_manager.queue.ack()
+            if should_nack(exit_code):
+                self.task_manager.queue.nack()
+            else:
+                self.task_manager.queue.ack()
 
         return exit_code
-    
-    except MalformedMessageError as e:
-        exit_code = EXIT_TASK_FAILED
-    except NothingToPullError as e:
-        exit_code = EXIT_OK
-    except Exception as e:
-        print(f"Failure while running task: {e}", flush=True)
-        exit_code = EXIT_INFRA_FAILURE
 
-    if should_nack(exit_code):
-        task_manager.queue.nack()
-    else:
-        task_manager.queue.ack()
-
-    return exit_code
-
-def main() -> int:
-    return run_queued()
 
 
 if __name__ == "__main__":
-    exit_code = main()
+
+    exit_code = Runner().run()
+
     exit(exit_code)

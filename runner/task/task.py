@@ -1,7 +1,7 @@
 
 import os
 
-from runner.agent import AGENT_NAME
+from runner.main import AGENT_NAME
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import TaskQueue
 from runner.gcp.gcp_storage import get_object
