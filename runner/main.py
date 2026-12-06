@@ -70,11 +70,12 @@ class Runner:
         except SystemExit as e: 
             print(f"Received SIGTERM: {e}", flush=True)
             exit_code = exit_code_from_exception(e)
-            self.queue_acker.ack_or_nack_exception(e)
-            self.ape_reporter.report_exception(task_id, e)
-
+            
             if agent: 
                 agent.stop()
+
+            self.queue_acker.ack_or_nack_exception(e)
+            self.ape_reporter.report_exception(task_id, e)
 
         finally: 
             if heartbeat is not None:
