@@ -1,5 +1,6 @@
 """Exit code taxonomy (docs/concept.md §4.5). The code drives the Pub/Sub ack/nack decision."""
 
+from runner.model import error_codes
 from runner.model.exceptions import AgentRunException
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
 
@@ -36,7 +37,8 @@ def exit_code_from_exception(exception: Exception | SystemExit) -> int:
         return EXIT_TASK_FAILED
     elif isinstance(exception, NothingToPullError): 
         return EXIT_OK
-    elif isinstance(exception, AgentRunException): 
-        return EXIT_TASK_FAILED
+    elif isinstance(exception, AgentRunException):
+        # A wrapped infra error (e.g. a failed clone) stays retryable; anything else is permanent.
+        return EXIT_INFRA_FAILURE if exception.error_code == error_codes.INFRA_FAILURE else EXIT_TASK_FAILED
     
     return EXIT_INFRA_FAILURE

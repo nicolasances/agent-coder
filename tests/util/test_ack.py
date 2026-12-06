@@ -2,7 +2,7 @@
 from runner.agent import AgentRunException, AgentRunResult
 from runner.api.ape_tasks import ApeTasksClient
 from runner.model import error_codes
-from runner.model.exit_codes import EXIT_OK, EXIT_NO_CHANGE, EXIT_TASK_FAILED, EXIT_INFRA_FAILURE, EXIT_TIMEOUT, EXIT_SIGTERM
+from runner.model.exit_codes import EXIT_OK, EXIT_NO_CHANGE, EXIT_TASK_FAILED, EXIT_INFRA_FAILURE, EXIT_TIMEOUT, EXIT_SIGTERM, EXIT_VALIDATION_FAILED
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.ack import QueueAcker
@@ -57,15 +57,25 @@ def test_no_change_should_ack():
     assert(queue.acked is True)
     assert(queue.nacked is False)
 
-def test_task_failed_for_infra_failure_should_nack():
-    """EXIT_TASK_FAILED should give an nack if cause by error code INFRA_FAILURE - worth retrying, might be temporary"""
+def test_task_failed_should_ack_whatever_the_error_code():
+    """The exit code alone decides: EXIT_TASK_FAILED acks, even if the result carries error code INFRA_FAILURE"""
     queue = QueueMock()
     acker = QueueAcker(queue)
 
     acker.ack_or_nack(AgentRunResult(EXIT_TASK_FAILED, mock_task(), error_code=error_codes.INFRA_FAILURE))
 
-    assert(queue.acked is False)
-    assert(queue.nacked is True)
+    assert(queue.acked is True)
+    assert(queue.nacked is False)
+
+def test_validation_failed_should_ack():
+    """EXIT_VALIDATION_FAILED should ack: retrying would most likely produce the same result"""
+    queue = QueueMock()
+    acker = QueueAcker(queue)
+
+    acker.ack_or_nack(AgentRunResult(EXIT_VALIDATION_FAILED, mock_task()))
+
+    assert(queue.acked is True)
+    assert(queue.nacked is False)
 
 def test_task_failed_non_infra_reasons_should_ack():
     """EXIT_TASK_FAILED should ack: not worth retrying"""
@@ -175,3 +185,23 @@ def test_agent_exception_other_errors_should_ack():
 
     assert(queue.acked is True)
     assert(queue.nacked is False)
+
+def test_generic_exception_should_nack():
+    """Any other exception (secrets, GCS, gh, harness, ...) is an infra failure: nack, worth retrying"""
+    queue = QueueMock()
+    acker = QueueAcker(queue)
+
+    acker.ack_or_nack_exception(Exception("Secret Manager unavailable"))
+
+    assert(queue.acked is False)
+    assert(queue.nacked is True)
+
+def test_runtime_error_should_nack():
+    """A RuntimeError (e.g. a failed gh call) is an infra failure: nack, worth retrying"""
+    queue = QueueMock()
+    acker = QueueAcker(queue)
+
+    acker.ack_or_nack_exception(RuntimeError("gh pr list failed with exit code 1"))
+
+    assert(queue.acked is False)
+    assert(queue.nacked is True)
