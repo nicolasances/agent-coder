@@ -1,4 +1,3 @@
-from collections.abc import Callable
 import json
 import os
 import re

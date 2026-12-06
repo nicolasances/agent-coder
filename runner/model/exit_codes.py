@@ -26,6 +26,6 @@ def map_harness_exit(harness_exit_code: int) -> int:
 
 
 def should_nack(exit_code: int) -> bool:
-    """Only an infra failure is worth redelivering."""
+    """Only an infra failure or a SIGTERM is worth redelivering: both interrupt a run that may succeed on retry."""
 
-    return exit_code == EXIT_INFRA_FAILURE
+    return exit_code == EXIT_INFRA_FAILURE or exit_code == EXIT_SIGTERM
