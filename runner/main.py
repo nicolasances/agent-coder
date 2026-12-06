@@ -36,8 +36,11 @@ class Runner:
         - Pulling the task 
         - Triggering the task run
         """
-        heartbeat = None
         exit_code = EXIT_INFRA_FAILURE
+
+        # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
+        heartbeat = LeaseHeartbeat(self.task_manager.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
+        heartbeat.start()
 
         try: 
             task = self.task_manager.pull_task()
@@ -50,10 +53,6 @@ class Runner:
 
             self.sigterm_guard.harness = harness
             self.sigterm_guard.task_id = task.task_id
-
-            # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
-            heartbeat = LeaseHeartbeat(self.task_manager.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
-            heartbeat.start()
 
             exit_code = Agent(harness, task, git, self.task_timeout).run(task)
                 
