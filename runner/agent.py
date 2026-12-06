@@ -20,43 +20,43 @@ EXIT_CODE_TO_ERROR_CODE = {
 
 class Agent: 
 
-    def __init__(self, harness: Harness, timeout_seconds: int): 
+    def __init__(self, harness: Harness, task: TaskSpec, timeout_seconds: int): 
 
-        self.agent_bucket = f"{os.environ.get('GCP_PID')}-agents-data"
-        self.ape = ApeTasksClient()
         self.harness = harness
         self.timeout_seconds = timeout_seconds
+        self.task = task
+        
+        self.ape = ApeTasksClient()
+        self.git = GitOps(repoURL=self.task.repo_url, branch=self.task.base_branch)
+
 
     def run(self, task: TaskSpec) -> int: 
 
         try: 
-            # 2. Tell ape-tasks that the run started
             self.ape.report_started(task.task_id)
 
-            git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)
-
-            # 4. Idempotency: a redelivered message must not start a second 3 hour run for the same issue
-            existing_pr_url = git_ops.find_open_pr_url_for_issue(task.issue_url)
+            # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
+            existing_pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
 
             if existing_pr_url:
                 print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
                 self.ape.report_completed(task.task_id, task, existing_pr_url)
                 return EXIT_OK
 
-            # 5. Initialize the harness and set the git identity for commits
-            self.harness.git_identity = git_ops.lookup_git_identity()
+            # Initialize the harness and set the git identity for commits
+            self.harness.git_identity = self.git.lookup_git_identity()
 
             # 6. Clone the repo
-            git_ops.clone_repo()
+            self.git.clone_repo()
 
             # 7. Build and run the command in the cloned repo, tracing every stdout line to GCS
-            harness_exist_code = self.harness.run_task(task, workdir=git_ops.local_path, timeout_seconds=self.timeout_seconds)
+            harness_exist_code = self.harness.run_task(task, workdir=self.git.local_path, timeout_seconds=self.timeout_seconds)
 
             exit_code = map_harness_exit(harness_exist_code)
 
             # 8. Report the outcome
             if exit_code == EXIT_OK:
-                pr_url = git_ops.find_open_pr_url_for_issue(task.issue_url)
+                pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
 
                 if pr_url:
                     self.ape.report_completed(task.task_id, task, pr_url)
