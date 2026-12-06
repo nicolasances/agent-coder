@@ -3,6 +3,7 @@ from typing import Callable
 
 from runner.agent import Agent
 from runner.api.storage.agent_data import TaskDataStorage
+from runner.git.gitops import GitOps
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.harness.harness import HarnessInit
 from runner.task.task import TaskManager
@@ -28,13 +29,20 @@ class Runner:
 
 
     def run(self): 
-        """Pull one task, run it, and ack or nack the message by outcome."""
+        """Pull one task, run it, and ack or nack the message by outcome.
+        Role of this class is:
+        - Managing the queue
+        - Pulling the task 
+        - Triggering the task run
+        """
         try: 
             task = self.task_manager.pull_task()
             
             task_data_storage = TaskDataStorage(agent_name=AGENT_NAME, task_id=task.task_id)
+
+            git = GitOps(repoURL=task.repo_url, branch=task.base_branch)
             
-            harness = Claude().initialize(HarnessInit(task_data_storage))
+            harness = Claude().initialize(HarnessInit(task_data_storage, git))
 
             self.sigterm_guard.harness = harness
             self.sigterm_guard.task_id = task.task_id
@@ -43,7 +51,7 @@ class Runner:
             heartbeat = LeaseHeartbeat(self.task_manager.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
             heartbeat.start()
 
-            exit_code = Agent(harness, self.task_timeout).run(task)
+            exit_code = Agent(harness, task, git, self.task_timeout).run(task)
                 
         except MalformedMessageError as e:
             exit_code = EXIT_TASK_FAILED

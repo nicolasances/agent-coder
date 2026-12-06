@@ -20,14 +20,14 @@ EXIT_CODE_TO_ERROR_CODE = {
 
 class Agent: 
 
-    def __init__(self, harness: Harness, task: TaskSpec, timeout_seconds: int): 
+    def __init__(self, harness: Harness, task: TaskSpec, git: GitOps, timeout_seconds: int): 
 
         self.harness = harness
         self.timeout_seconds = timeout_seconds
         self.task = task
+        self.git = git
         
         self.ape = ApeTasksClient()
-        self.git = GitOps(repoURL=self.task.repo_url, branch=self.task.base_branch)
 
 
     def run(self, task: TaskSpec) -> int: 
@@ -42,9 +42,6 @@ class Agent:
                 print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
                 self.ape.report_completed(task.task_id, task, existing_pr_url)
                 return EXIT_OK
-
-            # Initialize the harness and set the git identity for commits
-            self.harness.git_identity = self.git.lookup_git_identity()
 
             # 6. Clone the repo
             self.git.clone_repo()

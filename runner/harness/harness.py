@@ -6,6 +6,7 @@ import threading
 
 from runner.api.storage.agent_data import TaskDataStorage
 from runner.gcp.gcp_storage import put_object
+from runner.git.gitops import GitOps
 from runner.model.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
 from runner.git.identity import GitIdentity
@@ -27,9 +28,10 @@ STOP_GRACE_SECONDS = 10
 PROMPT_TEMPLATE = "/implement issue {issue_url}"
 
 class HarnessInit: 
-    def __init__(self, taskDataStorage: TaskDataStorage): 
+    def __init__(self, taskDataStorage: TaskDataStorage, git: GitOps): 
         self.agent_data_bucket = taskDataStorage.agent_bucket_name
         self.trace_object_path = taskDataStorage.trace_filepath
+        self.git = git
 
 class Harness(ABC):
 
@@ -105,6 +107,9 @@ class Harness(ABC):
 
         # Install skills
         install_skills()
+
+        # Set the harness Git Identity
+        self.git_identity = self.harness_config.git.lookup_git_identity()
 
         self.initialized = True
 
