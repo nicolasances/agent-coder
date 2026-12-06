@@ -12,7 +12,7 @@ from runner.git.gitops import BaseBranchNotFoundError, GitOps
 class OpenPRAlreadyExistError(Exception): 
     """An open PR Already exists for the task"""
     def __init__(self, existing_pr: str): 
-        super()
+        super().__init__(f"An open PR already exists: {existing_pr}")
         self.existing_pr = existing_pr
 
 class AgentRunResult:

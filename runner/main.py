@@ -91,6 +91,7 @@ class Runner:
             exit_code = EXIT_OK
 
         except OpenPRAlreadyExistError as e: 
+            exit_code = EXIT_OK
             print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
             self.ape.report_completed(task.task_id, task, e.existing_pr)
             return EXIT_OK
@@ -100,7 +101,7 @@ class Runner:
             if harness: 
                 harness.stop()
             if task_id: 
-                self.ape.report_errored(task_id, error_codes.SIGTERM, str(e))
+                self.ape.report_errored(task_id, error_codes.SIGTERM)
         
         except Exception as e:
             exit_code = EXIT_INFRA_FAILURE
