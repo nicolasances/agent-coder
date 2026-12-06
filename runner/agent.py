@@ -9,7 +9,6 @@ from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK,
 from runner.model import error_codes
 from runner.git.gitops import BaseBranchNotFoundError, GitOps
 
-SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
 EXIT_CODE_TO_ERROR_CODE = {
     EXIT_NO_CHANGE: error_codes.NO_CHANGE,
     EXIT_TASK_FAILED: error_codes.TASK_FAILED,
@@ -37,28 +36,28 @@ class Agent:
             ape.report_started(task.task_id)
 
             # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
-            existing_pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
+            existing_pr = self.git.find_open_pr_url_for_issue(task.issue_url)
 
-            if existing_pr_url:
+            if existing_pr:
                 print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
-                ape.report_completed(task.task_id, task, existing_pr_url)
+                ape.report_completed(task.task_id, task, existing_pr)
                 return EXIT_OK
 
             # 6. Clone the repo
             self.git.clone_repo()
 
             # 7. Build and run the command in the cloned repo, tracing every stdout line to GCS
-            harness_exist_code = self.harness.run_task(task, workdir=self.git.local_path, timeout_seconds=self.timeout_seconds)
+            harness_exit_code = self.harness.run_task(task, workdir=self.git.local_path, timeout_seconds=self.timeout_seconds)
 
-            exit_code = map_harness_exit(harness_exist_code)
+            exit_code = map_harness_exit(harness_exit_code)
 
             # 8. Report the outcome
             if exit_code == EXIT_OK:
-                
-                pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
 
-                if pr_url:
-                    ape.report_completed(task.task_id, task, pr_url)
+                pr = self.git.find_open_pr_url_for_issue(task.issue_url)
+
+                if pr:
+                    ape.report_completed(task.task_id, task, pr)
                 else:
                     ape.report_errored(task.task_id, error_codes.PR_NOT_FOUND)
 
