@@ -74,7 +74,6 @@ class TaskQueue:
         except ValueError as e:
             # Redelivering a malformed message can never fix it.
             print(f"Dropping malformed message: {e}", flush=True)
-            self.ack()
             raise MalformedMessageError(f"Dropping malformed message: {e}")
 
         print(f"Pulled task '{message.task_id}'.", flush=True)
@@ -84,7 +83,6 @@ class TaskQueue:
     def ack(self) -> bool:
         if not self.ack_id:
             print("Cannot ack: no message has been pulled.", flush=True)
-
             return False
 
         try:

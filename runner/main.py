@@ -4,7 +4,7 @@ from typing import Callable
 from runner.agent import Agent
 from runner.api.storage.agent_data import TaskDataStorage
 from runner.git.gitops import GitOps
-from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
+from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.harness.harness import HarnessInit
 from runner.task.task import TaskManager
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
@@ -36,6 +36,9 @@ class Runner:
         - Pulling the task 
         - Triggering the task run
         """
+        heartbeat = None
+        exit_code = EXIT_INFRA_FAILURE
+
         try: 
             task = self.task_manager.pull_task()
             
@@ -58,11 +61,13 @@ class Runner:
             exit_code = EXIT_TASK_FAILED
         except NothingToPullError as e:
             exit_code = EXIT_OK
+        except SystemExit as e:
+            exit_code = EXIT_SIGTERM
         except Exception as e:
             print(f"Failure while running task: {e}", flush=True)
             exit_code = EXIT_INFRA_FAILURE
         finally: 
-            if heartbeat:
+            if heartbeat is not None:
                 heartbeat.stop()
 
             if should_nack(exit_code):
