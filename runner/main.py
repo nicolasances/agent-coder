@@ -73,6 +73,9 @@ class Runner:
             self.queue_acker.ack_or_nack_exception(e)
             self.ape_reporter.report_exception(task_id, e)
 
+            if agent: 
+                agent.stop()
+
         finally: 
             if heartbeat is not None:
                 heartbeat.stop()
