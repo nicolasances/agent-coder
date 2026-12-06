@@ -9,13 +9,11 @@ from runner.task.task import TaskManager
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.shutdown import SigtermGuard
-
 from .harness.claude import Claude
 
 # Internal bound on one run (US-05). Kubernetes' activeDeadlineSeconds (3h15m) is only the backstop.
 DEFAULT_TASK_TIMEOUT_SECONDS = 10800
 AGENT_NAME = "coder"
-
 
 class Runner: 
 
