@@ -54,6 +54,7 @@ class Agent:
 
             # 8. Report the outcome
             if exit_code == EXIT_OK:
+                
                 pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
 
                 if pr_url:

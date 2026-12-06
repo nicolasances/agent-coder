@@ -22,7 +22,7 @@ class Runner:
         self.task_timeout = int(os.environ.get("TASK_TIMEOUT_SECONDS", DEFAULT_TASK_TIMEOUT_SECONDS))
         self.agent_bucket_name = f"{os.environ.get('GCP_PID')}-agents-data"
         
-        self.task_manager = TaskManager(task_bucket_name=self.agent_bucket_name)
+        self.task_manager = TaskManager(task_bucket_name=self.agent_bucket_name, agent_name=AGENT_NAME)
         
         self.sigterm_guard = SigtermGuard(self.task_manager.queue)
         self.sigterm_guard.install()
