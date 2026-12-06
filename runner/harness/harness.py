@@ -4,13 +4,14 @@ import os
 import subprocess
 import threading
 
-from runner.gcp_storage import put_object
-from runner.exit_codes import EXIT_TIMEOUT
+from runner.gcp.gcp_storage import put_object
+from runner.model.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
-from runner.gcp_secrets import get_secret
 from runner.git.identity import GitIdentity
+from runner.gcp.gcp_secrets import SecretManager
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
+SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
 
 # How long stop() waits for the agent to exit after SIGTERM before it SIGKILLs it.
 STOP_GRACE_SECONDS = 10
@@ -35,7 +36,8 @@ class Harness(ABC):
     harness_config: HarnessInit
     git_identity: GitIdentity | None = None     # Who the agent's commits are from (issue #16). Set by the runner before run_task().
     base_secrets = [
-        SECRET_NAME_CODING_AGENT_GH_TOKEN
+        SECRET_NAME_CODING_AGENT_GH_TOKEN,
+        SECRET_NAME_APE_API_KEY,
     ]
 
     def __init__(self, model: str | None = None): 
@@ -76,6 +78,7 @@ class Harness(ABC):
         This method can be overridden by subclasses to perform any setup or initialization required before running the harness command. 
         """
         project_id = os.environ.get("GCP_PID")
+        secrets_manager = SecretManager()
 
         secrets = {}
 
@@ -86,7 +89,7 @@ class Harness(ABC):
         for secret_name in harness_secrets_names: 
 
             try: 
-                secret_value = get_secret(project_id, secret_name)  # type: ignore
+                secret_value = secrets_manager.get_secret(project_id, secret_name)  # type: ignore
                 secrets[secret_name] = secret_value
 
                 print(f"Loaded secret '{secret_name}' from GCP Secret Manager.")

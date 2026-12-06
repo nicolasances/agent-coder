@@ -13,6 +13,7 @@ The service takes one GitHub issue, produces one pull request, and exits. In ord
 | [Credentials from Secret Manager](credentials.md) | Loads the Claude and GitHub tokens at startup. |
 | [Repository clone](repository-clone.md) | Clones the target repo into `/workspace`. |
 | [Agent run](agent-run.md) | Runs the agent CLI with the fixed `/implement issue <url>` prompt. |
+| [Task status updates](task-status-updates.md) | Reports `STARTED`, `COMPLETED` and `ERRORED` to ape-tasks. |
 | [Run trace](run-trace.md) | Records every line the agent prints and writes it to GCS. |
 
 Exit codes are defined in [`concept.md` §4.5](../concept.md#45-exit-code-taxonomy).

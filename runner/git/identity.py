@@ -31,26 +31,3 @@ class GitIdentity:
         }
 
 
-def lookup_git_identity(run_gh: Callable[[list[str]], str]) -> GitIdentity:
-    """Look up the identity of the GitHub token's owner.
-
-    run_gh runs `gh <args>` authenticated with the token (see pr_check.gh_runner) and returns stdout.
-    """
-
-    output = run_gh(["api", "user"])
-
-    try:
-        user = json.loads(output)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Unexpected response from `gh api user`: not JSON ({e})") from e
-
-    login = user.get("login") if isinstance(user, dict) else None
-    user_id = user.get("id") if isinstance(user, dict) else None
-
-    if not login or user_id is None:
-        raise ValueError("Unexpected response from `gh api user`: no login or id")
-
-    name = (user.get("name") or "").strip() or login
-    email = (user.get("email") or "").strip() or f"{user_id}+{login}@users.noreply.github.com"
-
-    return GitIdentity(name=name, email=email)
