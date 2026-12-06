@@ -14,15 +14,6 @@ from runner.model import error_codes
 DEFAULT_TASK_TIMEOUT_SECONDS = 10800
 AGENT_NAME = "coder"
 
-EXIT_CODE_TO_ERROR_CODE = {
-    EXIT_NO_CHANGE: error_codes.NO_CHANGE,
-    EXIT_TASK_FAILED: error_codes.TASK_FAILED,
-    EXIT_VALIDATION_FAILED: error_codes.VALIDATION_FAILED,
-    EXIT_INFRA_FAILURE: error_codes.INFRA_FAILURE,
-    EXIT_TIMEOUT: error_codes.TIMEOUT,
-}
-
-
 class Runner: 
 
     def __init__(self): 
@@ -47,7 +38,7 @@ class Runner:
         """
         exit_code = EXIT_INFRA_FAILURE
         heartbeat = None
-        task_id = None
+        task_id = ""
         agent = None
 
         try: 
@@ -66,41 +57,26 @@ class Runner:
 
             self.ape_reporter.report(result)
 
-            exit_code = result.exit_code
-
-            if exit_code == EXIT_OK: 
-                if result.pr: 
-                    self.ape.report_completed(task_id, result.task, result.pr)
-                else: 
-                    self.ape.report_errored(task_id, error_codes.PR_NOT_FOUND)
-            elif exit_code == EXIT_TASK_FAILED:
-                self.ape.report_errored(task_id, result.error_code if result.error_code else error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
-            else:
-                self.ape.report_errored(task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
+            return result.exit_code
 
         except MalformedMessageError as e:
             exit_code = EXIT_TASK_FAILED
+            self.ape_reporter.report_exception(task_id, e)
         
         except NothingToPullError as e:
             exit_code = EXIT_OK
-
-        except AgentRunException as e: 
-            exit_code = EXIT_TASK_FAILED
-            if task_id: 
-                self.ape.report_errored(task_id, e.error_code)
+            self.ape_reporter.report_exception(task_id, e)
 
         except SystemExit as e:
             exit_code = EXIT_SIGTERM
+            self.ape_reporter.report_exception(task_id, e)
             if agent: 
                 agent.stop()
-            if task_id: 
-                self.ape.report_errored(task_id, error_codes.SIGTERM)
         
         except Exception as e:
-            exit_code = EXIT_INFRA_FAILURE
             print(f"Failure while running task: {e}", flush=True)
-            if task_id:
-                self.ape.report_errored(task_id, error_codes.INFRA_FAILURE, str(e))
+            exit_code = EXIT_INFRA_FAILURE
+            self.ape_reporter.report_exception(task_id, e)
 
         finally: 
             if heartbeat is not None:
