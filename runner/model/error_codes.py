@@ -12,6 +12,7 @@ INFRA_FAILURE = "INFRA_FAILURE"
 SKILLS_INSTALL_FAILED = "SKILLS_INSTALL_FAILED"
 TIMEOUT = "TIMEOUT"
 SIGTERM = "SIGTERM"
+MALFORMED_TASK = "MALFORMED_TASK"
 
 # The errorMessage used when there is no exception text to report.
 ERROR_MESSAGES = {
@@ -24,6 +25,7 @@ ERROR_MESSAGES = {
     SKILLS_INSTALL_FAILED: "The skills could not be installed.",
     TIMEOUT: "The run timed out and the agent was stopped.",
     SIGTERM: "Run interrupted by SIGTERM; the task will be redelivered.",
+    MALFORMED_TASK: "The task spec stored in the bucket is malformed."
 }
 
 ERROR_CODES = list(ERROR_MESSAGES)

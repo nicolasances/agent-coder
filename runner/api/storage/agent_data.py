@@ -4,6 +4,8 @@ import os
 from runner.gcp.gcp_storage import get_object
 from runner.model.task import TaskSpec
 
+class TaskSpecParsingError(Exception): 
+    """Error parsing the task spec"""
 
 class TaskDataStorage: 
 
@@ -16,8 +18,13 @@ class TaskDataStorage:
         self.task_filepath = f"{self.agent_name}/{self.task_id}/task.json"
 
     def get_task(self) -> TaskSpec:
-        
-        # Resolve the task
-        task_json = get_object(self.agent_data_bucket_name, self.task_filepath)
 
-        return TaskSpec.from_json(task_json)         
+        try: 
+            # Resolve the task
+            task_json = get_object(self.agent_data_bucket_name, self.task_filepath)
+
+            return TaskSpec.from_json(task_json)         
+
+        except ValueError as e: 
+            print(e, flush=True)
+            raise TaskSpecParsingError()

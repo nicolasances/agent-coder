@@ -3,7 +3,7 @@ from typing import Callable
 
 from runner.agent import Agent, OpenPRAlreadyExistError
 from runner.api.ape_tasks import ApeTasksClient
-from runner.api.storage.agent_data import TaskDataStorage
+from runner.api.storage.agent_data import TaskDataStorage, TaskSpecParsingError
 from runner.git.gitops import GitOps
 from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.harness.harness import HarnessInit
@@ -89,6 +89,11 @@ class Runner:
         
         except NothingToPullError as e:
             exit_code = EXIT_OK
+
+        except TaskSpecParsingError as e: 
+            exit_code = EXIT_OK
+            if task_id: 
+                self.ape.report_errored(task_id, error_codes.MALFORMED_TASK)
 
         except OpenPRAlreadyExistError as e: 
             exit_code = EXIT_OK
