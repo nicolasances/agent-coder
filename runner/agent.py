@@ -26,8 +26,6 @@ class Agent:
         self.task = task
         self.git = git
         
-
-
     def run(self, task: TaskSpec) -> int: 
 
         ape = ApeTasksClient()

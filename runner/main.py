@@ -2,11 +2,11 @@ import os
 from typing import Callable
 
 from runner.agent import Agent
+from runner.api.ape_tasks import ApeTasksClient
 from runner.api.storage.agent_data import TaskDataStorage
 from runner.git.gitops import GitOps
 from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.harness.harness import HarnessInit
-from runner.task.task import TaskManager
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.shutdown import SigtermGuard
@@ -21,8 +21,9 @@ class Runner:
     def __init__(self): 
         self.task_timeout = int(os.environ.get("TASK_TIMEOUT_SECONDS", DEFAULT_TASK_TIMEOUT_SECONDS))
         self.agent_bucket_name = f"{os.environ.get('GCP_PID')}-agents-data"
-        
-        self.task_manager = TaskManager(task_bucket_name=self.agent_bucket_name, agent_name=AGENT_NAME)
+
+        self.queue = TaskQueue.from_env()
+        self.ape = ApeTasksClient()
         
         self.sigterm_guard = SigtermGuard()
         self.sigterm_guard.install()
@@ -37,15 +38,19 @@ class Runner:
         - Triggering the task run
         """
         exit_code = EXIT_INFRA_FAILURE
-
-        # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
-        heartbeat = LeaseHeartbeat(self.task_manager.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
-        heartbeat.start()
+        heartbeat = None
 
         try: 
-            task = self.task_manager.pull_task()
+
+            task_id = self.queue.pull_task_from_queue()
+
+            # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
+            heartbeat = LeaseHeartbeat(self.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
+            heartbeat.start()
             
-            task_data_storage = TaskDataStorage(agent_name=AGENT_NAME, task_id=task.task_id)
+            task_data_storage = TaskDataStorage(agent_name=AGENT_NAME, task_id=task_id)
+
+            task = task_data_storage.get_task()
 
             git = GitOps(repoURL=task.repo_url, branch=task.base_branch)
             
@@ -58,21 +63,25 @@ class Runner:
                 
         except MalformedMessageError as e:
             exit_code = EXIT_TASK_FAILED
+        
         except NothingToPullError as e:
             exit_code = EXIT_OK
+        
         except SystemExit as e:
             exit_code = EXIT_SIGTERM
+        
         except Exception as e:
             print(f"Failure while running task: {e}", flush=True)
             exit_code = EXIT_INFRA_FAILURE
+
         finally: 
             if heartbeat is not None:
                 heartbeat.stop()
 
             if should_nack(exit_code):
-                self.task_manager.queue.nack()
+                self.queue.nack()
             else:
-                self.task_manager.queue.ack()
+                self.queue.ack()
 
         return exit_code
 
