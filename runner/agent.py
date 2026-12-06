@@ -27,20 +27,21 @@ class Agent:
         self.task = task
         self.git = git
         
-        self.ape = ApeTasksClient()
 
 
     def run(self, task: TaskSpec) -> int: 
 
+        ape = ApeTasksClient()
+
         try: 
-            self.ape.report_started(task.task_id)
+            ape.report_started(task.task_id)
 
             # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
             existing_pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
 
             if existing_pr_url:
                 print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
-                self.ape.report_completed(task.task_id, task, existing_pr_url)
+                ape.report_completed(task.task_id, task, existing_pr_url)
                 return EXIT_OK
 
             # 6. Clone the repo
@@ -56,22 +57,22 @@ class Agent:
                 pr_url = self.git.find_open_pr_url_for_issue(task.issue_url)
 
                 if pr_url:
-                    self.ape.report_completed(task.task_id, task, pr_url)
+                    ape.report_completed(task.task_id, task, pr_url)
                 else:
-                    self.ape.report_errored(task.task_id, error_codes.PR_NOT_FOUND)
+                    ape.report_errored(task.task_id, error_codes.PR_NOT_FOUND)
 
             elif exit_code == EXIT_TASK_FAILED:
-                self.ape.report_errored(task.task_id, error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
+                ape.report_errored(task.task_id, error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
 
             else:
-                self.ape.report_errored(task.task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
+                ape.report_errored(task.task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
 
             return exit_code
             
         except BaseBranchNotFoundError as e:
             # A missing base branch cannot fix itself: fail the task (ack) instead of retrying for a day
             print(e, flush=True)
-            self.ape.report_errored(task.task_id, error_codes.BASE_BRANCH_NOT_FOUND, str(e))
+            ape.report_errored(task.task_id, error_codes.BASE_BRANCH_NOT_FOUND, str(e))
             return EXIT_TASK_FAILED
 
         except MalformedMessageError as e:
@@ -82,5 +83,5 @@ class Agent:
 
         except Exception as e:
             print(f"Infra failure while running task '{task.task_id}': {e}", flush=True)
-            self.ape.report_errored(task.task_id, error_codes.INFRA_FAILURE, str(e))
+            ape.report_errored(task.task_id, error_codes.INFRA_FAILURE, str(e))
             return EXIT_INFRA_FAILURE

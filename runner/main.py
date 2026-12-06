@@ -32,6 +32,7 @@ class Runner:
         """Pull one task, run it, and ack or nack the message by outcome.
         Role of this class is:
         - Managing the queue
+        - Initializations
         - Pulling the task 
         - Triggering the task run
         """
