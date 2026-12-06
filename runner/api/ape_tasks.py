@@ -65,6 +65,10 @@ class ApeTasksClient:
 
         return True
 
+    def report_started(self, task_id: str) -> None:
+        """Post STARTED. Best effort: the client logs a failure and never raises."""
+        self.post_update(task_id, STATUS_STARTED, {"timestamp": utc_timestamp()})
+
     def report_errored(self, task_id: str, error_code: str, message: str | None = None, **kwargs) -> None:
         """Post ERRORED. Best effort: the client logs a failure and never raises."""
 
