@@ -3,7 +3,8 @@ from typing import Callable
 
 from runner.agent import Agent, AgentRunException
 from runner.api.ape_tasks import ApeTasksClient
-from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
+from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, exit_code_from_exception, map_harness_exit, should_nack
+from runner.util.ack import QueueAcker
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.results import ApeReporter
@@ -23,6 +24,7 @@ class Runner:
         self.queue = TaskQueue.from_env()
         self.ape = ApeTasksClient()
         self.ape_reporter = ApeReporter(self.ape)
+        self.queue_acker = QueueAcker(self.queue)
         
         self.sigterm_guard = SigtermGuard()
         self.sigterm_guard.install()
@@ -56,36 +58,25 @@ class Runner:
             result = agent.run()
 
             self.ape_reporter.report(result)
+            self.queue_acker.ack_or_nack(result)
 
-            return result.exit_code
+            exit_code = result.exit_code
 
-        except MalformedMessageError as e:
-            exit_code = EXIT_TASK_FAILED
-            self.ape_reporter.report_exception(task_id, e)
-        
-        except NothingToPullError as e:
-            exit_code = EXIT_OK
-            self.ape_reporter.report_exception(task_id, e)
-
-        except SystemExit as e:
-            exit_code = EXIT_SIGTERM
-            self.ape_reporter.report_exception(task_id, e)
-            if agent: 
-                agent.stop()
-        
-        except Exception as e:
+        except Exception as e: 
             print(f"Failure while running task: {e}", flush=True)
-            exit_code = EXIT_INFRA_FAILURE
+            exit_code = exit_code_from_exception(e)
+            self.queue_acker.ack_or_nack_exception(e)
+            self.ape_reporter.report_exception(task_id, e)
+
+        except SystemExit as e: 
+            print(f"Received SIGTERM: {e}", flush=True)
+            exit_code = exit_code_from_exception(e)
+            self.queue_acker.ack_or_nack_exception(e)
             self.ape_reporter.report_exception(task_id, e)
 
         finally: 
             if heartbeat is not None:
                 heartbeat.stop()
-
-            if should_nack(exit_code):
-                self.queue.nack()
-            else:
-                self.queue.ack()
 
         return exit_code
 

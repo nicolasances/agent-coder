@@ -1,10 +1,9 @@
 
 import os
 
-from runner.harness.harness import Harness
+from runner.model.exceptions import AgentRunException
 from runner.model.task import TaskSpec
-from runner.api.ape_tasks import ApeTasksClient
-from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
+from runner.model.exit_codes import EXIT_OK, map_harness_exit
 from runner.model import error_codes
 from runner.git.gitops import BaseBranchNotFoundError, GitOps
 from runner.api.storage.agent_data import TaskDataStorage, TaskSpecParsingError
@@ -18,12 +17,6 @@ class AgentRunResult:
         self.pr = pr
         self.error_code = error_code
         self.task = task
-
-class AgentRunException(Exception): 
-
-    def __init__(self, error_code: str): 
-        super().__init__()
-        self.error_code = error_code
 
 class Agent: 
 
