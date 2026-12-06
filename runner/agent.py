@@ -9,13 +9,18 @@ from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK,
 from runner.model import error_codes
 from runner.git.gitops import BaseBranchNotFoundError, GitOps
 
-EXIT_CODE_TO_ERROR_CODE = {
-    EXIT_NO_CHANGE: error_codes.NO_CHANGE,
-    EXIT_TASK_FAILED: error_codes.TASK_FAILED,
-    EXIT_VALIDATION_FAILED: error_codes.VALIDATION_FAILED,
-    EXIT_INFRA_FAILURE: error_codes.INFRA_FAILURE,
-    EXIT_TIMEOUT: error_codes.TIMEOUT,
-}
+class OpenPRAlreadyExistError(Exception): 
+    """An open PR Already exists for the task"""
+    def __init__(self, existing_pr: str): 
+        super()
+        self.existing_pr = existing_pr
+
+class AgentRunResult:
+
+    def __init__(self, exit_code: int, pr: str | None = None, error_code: str | None = None):
+        self.exit_code = exit_code
+        self.pr = pr
+        self.error_code = error_code
 
 class Agent: 
 
@@ -26,60 +31,34 @@ class Agent:
         self.task = task
         self.git = git
         
-    def run(self, task: TaskSpec) -> int: 
+    def run(self, task: TaskSpec) -> AgentRunResult: 
 
         ape = ApeTasksClient()
+        pr = None
 
         try: 
-            ape.report_started(task.task_id)
-
             # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
             existing_pr = self.git.find_open_pr_url_for_issue(task.issue_url)
 
             if existing_pr:
-                print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
-                ape.report_completed(task.task_id, task, existing_pr)
-                return EXIT_OK
+                raise OpenPRAlreadyExistError(existing_pr=existing_pr)
 
-            # 6. Clone the repo
+            # Clone the repo
             self.git.clone_repo()
 
-            # 7. Build and run the command in the cloned repo, tracing every stdout line to GCS
+            # Run the harness on the task
             harness_exit_code = self.harness.run_task(task, workdir=self.git.local_path, timeout_seconds=self.timeout_seconds)
 
             exit_code = map_harness_exit(harness_exit_code)
 
-            # 8. Report the outcome
+            # Report the outcome
             if exit_code == EXIT_OK:
-
                 pr = self.git.find_open_pr_url_for_issue(task.issue_url)
 
-                if pr:
-                    ape.report_completed(task.task_id, task, pr)
-                else:
-                    ape.report_errored(task.task_id, error_codes.PR_NOT_FOUND)
-
-            elif exit_code == EXIT_TASK_FAILED:
-                ape.report_errored(task.task_id, error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
-
-            else:
-                ape.report_errored(task.task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
-
-            return exit_code
+            return AgentRunResult(exit_code, pr)
             
         except BaseBranchNotFoundError as e:
             # A missing base branch cannot fix itself: fail the task (ack) instead of retrying for a day
             print(e, flush=True)
-            ape.report_errored(task.task_id, error_codes.BASE_BRANCH_NOT_FOUND, str(e))
-            return EXIT_TASK_FAILED
+            return AgentRunResult(EXIT_TASK_FAILED, error_code=error_codes.BASE_BRANCH_NOT_FOUND)
 
-        except MalformedMessageError as e:
-            return EXIT_TASK_FAILED
-        
-        except NothingToPullError as e:
-            return EXIT_OK
-
-        except Exception as e:
-            print(f"Infra failure while running task '{task.task_id}': {e}", flush=True)
-            ape.report_errored(task.task_id, error_codes.INFRA_FAILURE, str(e))
-            return EXIT_INFRA_FAILURE

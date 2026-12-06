@@ -1,7 +1,7 @@
 import os
 from typing import Callable
 
-from runner.agent import Agent
+from runner.agent import Agent, OpenPRAlreadyExistError
 from runner.api.ape_tasks import ApeTasksClient
 from runner.api.storage.agent_data import TaskDataStorage
 from runner.git.gitops import GitOps
@@ -11,10 +11,20 @@ from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.shutdown import SigtermGuard
 from .harness.claude import Claude
+from runner.model import error_codes
 
 # Internal bound on one run (US-05). Kubernetes' activeDeadlineSeconds (3h15m) is only the backstop.
 DEFAULT_TASK_TIMEOUT_SECONDS = 10800
 AGENT_NAME = "coder"
+
+EXIT_CODE_TO_ERROR_CODE = {
+    EXIT_NO_CHANGE: error_codes.NO_CHANGE,
+    EXIT_TASK_FAILED: error_codes.TASK_FAILED,
+    EXIT_VALIDATION_FAILED: error_codes.VALIDATION_FAILED,
+    EXIT_INFRA_FAILURE: error_codes.INFRA_FAILURE,
+    EXIT_TIMEOUT: error_codes.TIMEOUT,
+}
+
 
 class Runner: 
 
@@ -39,10 +49,14 @@ class Runner:
         """
         exit_code = EXIT_INFRA_FAILURE
         heartbeat = None
+        task_id = None
+        harness = None
 
         try: 
 
             task_id = self.queue.pull_task_from_queue()
+
+            self.ape.report_started(task_id)
 
             # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
             heartbeat = LeaseHeartbeat(self.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
@@ -56,23 +70,43 @@ class Runner:
             
             harness = Claude().initialize(HarnessInit(task_data_storage, git))
 
-            self.sigterm_guard.harness = harness
-            self.sigterm_guard.task_id = task.task_id
+            result = Agent(harness, task, git, self.task_timeout).run(task)
 
-            exit_code = Agent(harness, task, git, self.task_timeout).run(task)
-                
+            exit_code = result.exit_code
+
+            if exit_code == EXIT_OK: 
+                if result.pr: 
+                    self.ape.report_completed(task.task_id, task, result.pr)
+                else: 
+                    self.ape.report_errored(task.task_id, error_codes.PR_NOT_FOUND)
+            elif exit_code == EXIT_TASK_FAILED:
+                self.ape.report_errored(task.task_id, result.error_code if result.error_code else error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
+            else:
+                self.ape.report_errored(task.task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
+
         except MalformedMessageError as e:
             exit_code = EXIT_TASK_FAILED
         
         except NothingToPullError as e:
             exit_code = EXIT_OK
+
+        except OpenPRAlreadyExistError as e: 
+            print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
+            self.ape.report_completed(task.task_id, task, e.existing_pr)
+            return EXIT_OK
         
         except SystemExit as e:
             exit_code = EXIT_SIGTERM
+            if harness: 
+                harness.stop()
+            if task_id: 
+                self.ape.report_errored(task_id, error_codes.SIGTERM, str(e))
         
         except Exception as e:
-            print(f"Failure while running task: {e}", flush=True)
             exit_code = EXIT_INFRA_FAILURE
+            print(f"Failure while running task: {e}", flush=True)
+            if task_id:
+                self.ape.report_errored(task_id, error_codes.INFRA_FAILURE, str(e))
 
         finally: 
             if heartbeat is not None:
