@@ -29,7 +29,7 @@ PROMPT_TEMPLATE = "/implement issue {issue_url}"
 
 class HarnessInit: 
     def __init__(self, taskDataStorage: TaskDataStorage, git: GitOps): 
-        self.agent_data_bucket = taskDataStorage.agent_bucket_name
+        self.agent_data_bucket = taskDataStorage.agent_data_bucket_name
         self.trace_object_path = taskDataStorage.trace_filepath
         self.git = git
 
