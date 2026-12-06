@@ -7,7 +7,6 @@ import subprocess
 from runner.gcp.gcp_secrets import SecretManager
 from runner.git.gh import gh_runner
 from runner.git.identity import GitIdentity
-from runner.harness import harness
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
 TARGET_DIR = "/workspace"
