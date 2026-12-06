@@ -75,5 +75,4 @@ class ApeTasksClient:
         self.post_update(task_id, STATUS_ERRORED, {"timestamp": utc_timestamp(), "errorCode": error_code, "errorMessage": message or error_codes.ERROR_MESSAGES[error_code]}, **kwargs)
 
     def report_completed(self, task_id: str, task: TaskSpec, pr_url: str) -> None:
-
         self.post_update(task_id, STATUS_COMPLETED, {"timestamp": utc_timestamp(), "info": {"issueURL": task.issue_url, "repoURL": task.repo_url, "prURL": pr_url}})

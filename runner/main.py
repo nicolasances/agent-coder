@@ -1,16 +1,13 @@
 import os
 from typing import Callable
 
-from runner.agent import Agent, OpenPRAlreadyExistError
+from runner.agent import Agent, AgentRunException
 from runner.api.ape_tasks import ApeTasksClient
-from runner.api.storage.agent_data import TaskDataStorage, TaskSpecParsingError
-from runner.git.gitops import GitOps
 from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
-from runner.harness.harness import HarnessInit
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
+from runner.util.results import ApeReporter
 from runner.util.shutdown import SigtermGuard
-from .harness.claude import Claude
 from runner.model import error_codes
 
 # Internal bound on one run (US-05). Kubernetes' activeDeadlineSeconds (3h15m) is only the backstop.
@@ -34,6 +31,7 @@ class Runner:
 
         self.queue = TaskQueue.from_env()
         self.ape = ApeTasksClient()
+        self.ape_reporter = ApeReporter(self.ape)
         
         self.sigterm_guard = SigtermGuard()
         self.sigterm_guard.install()
@@ -50,7 +48,7 @@ class Runner:
         exit_code = EXIT_INFRA_FAILURE
         heartbeat = None
         task_id = None
-        harness = None
+        agent = None
 
         try: 
 
@@ -61,28 +59,24 @@ class Runner:
             # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
             heartbeat = LeaseHeartbeat(self.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
             heartbeat.start()
-            
-            task_data_storage = TaskDataStorage(agent_name=AGENT_NAME, task_id=task_id)
 
-            task = task_data_storage.get_task()
+            agent = Agent(agent_name=AGENT_NAME, task_id=task_id, timeout_seconds=self.task_timeout)
 
-            git = GitOps(repoURL=task.repo_url, branch=task.base_branch)
-            
-            harness = Claude().initialize(HarnessInit(task_data_storage, git))
+            result = agent.run()
 
-            result = Agent(harness, task, git, self.task_timeout).run(task)
+            self.ape_reporter.report(result)
 
             exit_code = result.exit_code
 
             if exit_code == EXIT_OK: 
                 if result.pr: 
-                    self.ape.report_completed(task.task_id, task, result.pr)
+                    self.ape.report_completed(task_id, result.task, result.pr)
                 else: 
-                    self.ape.report_errored(task.task_id, error_codes.PR_NOT_FOUND)
+                    self.ape.report_errored(task_id, error_codes.PR_NOT_FOUND)
             elif exit_code == EXIT_TASK_FAILED:
-                self.ape.report_errored(task.task_id, result.error_code if result.error_code else error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
+                self.ape.report_errored(task_id, result.error_code if result.error_code else error_codes.TASK_FAILED, f"The agent exited with code {exit_code}.")
             else:
-                self.ape.report_errored(task.task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
+                self.ape.report_errored(task_id, EXIT_CODE_TO_ERROR_CODE[exit_code])
 
         except MalformedMessageError as e:
             exit_code = EXIT_TASK_FAILED
@@ -90,21 +84,15 @@ class Runner:
         except NothingToPullError as e:
             exit_code = EXIT_OK
 
-        except TaskSpecParsingError as e: 
-            exit_code = EXIT_OK
+        except AgentRunException as e: 
+            exit_code = EXIT_TASK_FAILED
             if task_id: 
-                self.ape.report_errored(task_id, error_codes.MALFORMED_TASK)
+                self.ape.report_errored(task_id, e.error_code)
 
-        except OpenPRAlreadyExistError as e: 
-            exit_code = EXIT_OK
-            print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
-            self.ape.report_completed(task.task_id, task, e.existing_pr)
-            return EXIT_OK
-        
         except SystemExit as e:
             exit_code = EXIT_SIGTERM
-            if harness: 
-                harness.stop()
+            if agent: 
+                agent.stop()
             if task_id: 
                 self.ape.report_errored(task_id, error_codes.SIGTERM)
         

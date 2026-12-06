@@ -3,62 +3,85 @@ import os
 
 from runner.harness.harness import Harness
 from runner.model.task import TaskSpec
-from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
 from runner.api.ape_tasks import ApeTasksClient
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.model import error_codes
 from runner.git.gitops import BaseBranchNotFoundError, GitOps
-
-class OpenPRAlreadyExistError(Exception): 
-    """An open PR Already exists for the task"""
-    def __init__(self, existing_pr: str): 
-        super().__init__(f"An open PR already exists: {existing_pr}")
-        self.existing_pr = existing_pr
+from runner.api.storage.agent_data import TaskDataStorage, TaskSpecParsingError
+from runner.harness.claude import Claude
+from runner.harness.harness import HarnessInit
 
 class AgentRunResult:
 
-    def __init__(self, exit_code: int, pr: str | None = None, error_code: str | None = None):
+    def __init__(self, exit_code: int, task: TaskSpec, pr: str | None = None, error_code: str | None = None):
         self.exit_code = exit_code
         self.pr = pr
+        self.error_code = error_code
+        self.task = task
+
+class AgentRunException(Exception): 
+
+    def __init__(self, error_code: str): 
+        super().__init__()
         self.error_code = error_code
 
 class Agent: 
 
-    def __init__(self, harness: Harness, task: TaskSpec, git: GitOps, timeout_seconds: int): 
+    def __init__(self, agent_name: str, task_id: str, timeout_seconds: int): 
 
-        self.harness = harness
+        self.agent_name = agent_name
         self.timeout_seconds = timeout_seconds
-        self.task = task
-        self.git = git
-        
-    def run(self, task: TaskSpec) -> AgentRunResult: 
+        self.task_id = task_id
+        self.harness = None
 
-        ape = ApeTasksClient()
+        self.task_data_storage = TaskDataStorage(agent_name=agent_name, task_id=task_id)
+
+    def run(self) -> AgentRunResult: 
+
         pr = None
 
+        task = self.get_task()
+
+        git = GitOps(repoURL=task.repo_url, branch=task.base_branch)
+        
+        self.harness = Claude().initialize(HarnessInit(self.task_data_storage, git))
+    
+        # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
+        existing_pr = git.find_open_pr_url_for_issue(task.issue_url)
+
+        if existing_pr:
+            print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
+            return AgentRunResult(EXIT_OK, task, existing_pr)
+
+        self.clone_repo(git)
+
+        # Run the harness on the task
+        harness_exit_code = self.harness.run_task(task, workdir=git.local_path, timeout_seconds=self.timeout_seconds)
+
+        exit_code = map_harness_exit(harness_exit_code)
+
+        # Report the outcome
+        if exit_code == EXIT_OK:
+            pr = git.find_open_pr_url_for_issue(task.issue_url)
+
+        return AgentRunResult(exit_code, task, pr)
+
+    def stop(self): 
+        if self.harness: 
+            self.harness.stop()
+
+    def get_task(self) -> TaskSpec: 
         try: 
-            # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
-            existing_pr = self.git.find_open_pr_url_for_issue(task.issue_url)
+            return self.task_data_storage.get_task()
+        except TaskSpecParsingError as e: 
+            raise AgentRunException(error_codes.MALFORMED_TASK)
 
-            if existing_pr:
-                raise OpenPRAlreadyExistError(existing_pr=existing_pr)
-
-            # Clone the repo
-            self.git.clone_repo()
-
-            # Run the harness on the task
-            harness_exit_code = self.harness.run_task(task, workdir=self.git.local_path, timeout_seconds=self.timeout_seconds)
-
-            exit_code = map_harness_exit(harness_exit_code)
-
-            # Report the outcome
-            if exit_code == EXIT_OK:
-                pr = self.git.find_open_pr_url_for_issue(task.issue_url)
-
-            return AgentRunResult(exit_code, pr)
-            
-        except BaseBranchNotFoundError as e:
-            # A missing base branch cannot fix itself: fail the task (ack) instead of retrying for a day
+    def clone_repo(self, git: GitOps): 
+        try: 
+            git.clone_repo() 
+        except BaseBranchNotFoundError as e: 
             print(e, flush=True)
-            return AgentRunResult(EXIT_TASK_FAILED, error_code=error_codes.BASE_BRANCH_NOT_FOUND)
-
+            raise AgentRunException(error_codes.BASE_BRANCH_NOT_FOUND)
+        except Exception as e: 
+            print(e, flush=True)
+            raise AgentRunException(error_codes.INFRA_FAILURE)
