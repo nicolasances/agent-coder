@@ -4,8 +4,7 @@ import os
 from runner.harness.harness import Harness
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
-from runner.api.ape_tasks import STATUS_STARTED, ApeTasksClient, utc_timestamp
-from runner.util.skills import SkillsInstallError, install_skills
+from runner.api.ape_tasks import ApeTasksClient
 from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, map_harness_exit, should_nack
 from runner.model import error_codes
 from runner.git.gitops import BaseBranchNotFoundError, GitOps
@@ -33,9 +32,6 @@ class Agent:
         try: 
             # 2. Tell ape-tasks that the run started
             self.ape.report_started(task.task_id)
-
-            # 3. Install the latest skills. 
-            install_skills()
 
             git_ops = GitOps(repoURL=task.repo_url, branch=task.base_branch)
 
@@ -75,11 +71,6 @@ class Agent:
 
             return exit_code
             
-        except SkillsInstallError as e:
-            print(e)
-            self.ape.report_errored(task.task_id, error_codes.SKILLS_INSTALL_FAILED, str(e) or error_codes.ERROR_MESSAGES[error_codes.SKILLS_INSTALL_FAILED])
-            return EXIT_INFRA_FAILURE
-        
         except BaseBranchNotFoundError as e:
             # A missing base branch cannot fix itself: fail the task (ack) instead of retrying for a day
             print(e, flush=True)

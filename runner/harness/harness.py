@@ -10,6 +10,7 @@ from runner.model.exit_codes import EXIT_TIMEOUT
 from runner.model.task import TaskSpec
 from runner.git.identity import GitIdentity
 from runner.gcp.gcp_secrets import SecretManager
+from runner.util.skills import install_skills
 
 SECRET_NAME_CODING_AGENT_GH_TOKEN = "coding-agent-gh-token"
 SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
@@ -101,6 +102,10 @@ class Harness(ABC):
 
         self.set_secrets(secrets)
         self.harness_config = harness_init
+
+        # Install skills
+        install_skills()
+
         self.initialized = True
 
         return self
