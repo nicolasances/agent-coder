@@ -1,7 +1,7 @@
 # Credentials from Secret Manager
 
 ## What it does
-Gives the agent the two credentials it needs, without ever putting one in the image or the
+Gives the runner and the agent the credentials they need, without ever putting one in the image or the
 Task File.
 
 ## Behaviour
@@ -16,6 +16,9 @@ Task File.
   `username=x-access-token` and `password=$GH_TOKEN`, read from the environment at that moment.
   It ignores `store` and `erase`. Only the helper definition is stored on disk, never the token.
   This is what lets the agent `git push` (issue #16).
+- `agent-coder-ape-api-key` — the API Key the runner uses to report task status to ape-tasks
+  (scope `task:update`, see [Task status updates](./task-status-updates.md)). It is in
+  `Harness.base_secrets`, so, like the others, a failure to fetch it aborts the run (exit 30).
 - The same token is used at startup to look up the git identity of the agent's commits: the
   token's owner (see [Agent run](./agent-run.md)).
 - `GitOps.push_branch()` and `create_pull_request()` fetch the GitHub token lazily and never

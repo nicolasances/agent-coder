@@ -43,10 +43,12 @@ def gh_runner(token: str) -> Callable[[list[str]], str]:
     return run_gh
 
 
-def open_pr_exists_for_issue(issue_url: str, run_gh: Callable[[list[str]], str]) -> bool:
+def find_open_pr_for_issue(issue_url: str, run_gh: Callable[[list[str]], str]) -> dict | None:
+    """The open PR linked to the issue, or None."""
+
     repo, issue_number = parse_issue_url(issue_url)
 
-    output = run_gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,body,closingIssuesReferences"])
+    output = run_gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,url,body,closingIssuesReferences"])
 
     closing_keyword = re.compile(rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#{issue_number}\b", re.IGNORECASE)
 
@@ -54,6 +56,18 @@ def open_pr_exists_for_issue(issue_url: str, run_gh: Callable[[list[str]], str])
         linked = [ref.get("number") for ref in pr.get("closingIssuesReferences") or []]
 
         if issue_number in linked or closing_keyword.search(pr.get("body") or ""):
-            return True
+            return pr
 
-    return False
+    return None
+
+
+def find_open_pr_url_for_issue(issue_url: str, run_gh: Callable[[list[str]], str]) -> str | None:
+    """The URL of the open PR linked to the issue, or None."""
+
+    pr = find_open_pr_for_issue(issue_url, run_gh)
+
+    return pr.get("url") if pr else None
+
+
+def open_pr_exists_for_issue(issue_url: str, run_gh: Callable[[list[str]], str]) -> bool:
+    return find_open_pr_for_issue(issue_url, run_gh) is not None

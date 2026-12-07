@@ -1,6 +1,6 @@
 import time
 
-from runner.lease import LeaseHeartbeat
+from runner.util.lease import LeaseHeartbeat
 
 
 def wait_until(condition, timeout: float = 2.0) -> bool:

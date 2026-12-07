@@ -29,14 +29,15 @@ For the full design and rationale behind these decisions, see
 Given a task, the container:
 
 1. Pulls one task from Pub/Sub (or takes `TASK_ID` from the environment, in local mode)
-2. Installs the latest coding skills from `nicolasances/skills-coding`
-3. Resolves the task (from a Task File in GCS)
-4. Skips the run if an open PR for the issue already exists
-5. Clones the repository
-6. Runs the agent CLI against the working tree, with a fixed prompt: `/implement issue <issueURL>`
-7. Acks or nacks the message by outcome, and exits with the matching exit code
+2. Loads the secrets and reports `STARTED` to ape-tasks
+3. Installs the latest coding skills from `nicolasances/skills-coding`
+4. Resolves the task (from a Task File in GCS)
+5. Skips the run if an open PR for the issue already exists
+6. Clones the repository
+7. Runs the agent CLI against the working tree, with a fixed prompt: `/implement issue <issueURL>`
+8. Reports `COMPLETED` (with the PR URL) or `ERRORED` to ape-tasks, acks or nacks the message by outcome, and exits with the matching exit code
 
-The agent in step 6 does the rest itself, through its skills: reads the issue, creates a
+The agent in step 7 does the rest itself, through its skills: reads the issue, creates a
 branch named after it, edits, commits, pushes, and opens the pull request. See
 [`docs/concept.md` §3.1](docs/concept.md#31-the-run-lifecycle) for why the split falls
 there.
@@ -88,6 +89,7 @@ no free-form prompt field — a run is always the implementation of one specific
 |---|---|---|
 | `GCP_PID` | yes | GCP project holding the `{GCP_PID}-agents-data` bucket and the Secret Manager secrets. |
 | `PUBSUB_SUBSCRIPTION` | queue mode | Subscription to pull the task from, in the `GCP_PID` project (`agentcodertasks-sub`). |
+| `APE_TASKS_API_URL` | yes | Base URL of ape-tasks including `/apetasks` (e.g. `https://<hostname>/apetasks`). Task status updates are posted there. See [Task status updates](docs/features/task-status-updates.md). |
 | `TASK_ID` | local mode | If set, Pub/Sub is skipped entirely and this task id is run. |
 | `TASK_TIMEOUT_SECONDS` | no | Internal run timeout. Default `10800` (3 hours). |
 

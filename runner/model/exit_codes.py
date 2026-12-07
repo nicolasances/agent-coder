@@ -1,5 +1,10 @@
 """Exit code taxonomy (docs/concept.md §4.5). The code drives the Pub/Sub ack/nack decision."""
 
+from runner.model import error_codes
+from runner.model.exceptions import AgentRunException
+from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
+
+
 EXIT_OK = 0  # PR opened. Ack.
 EXIT_NO_CHANGE = 10  # The agent concluded nothing was required. Ack.
 EXIT_TASK_FAILED = 20  # The agent could not solve it. Ack: retrying only burns tokens.
@@ -25,7 +30,15 @@ def map_harness_exit(harness_exit_code: int) -> int:
     return EXIT_TASK_FAILED
 
 
-def should_nack(exit_code: int) -> bool:
-    """Only an infra failure is worth redelivering."""
-
-    return exit_code == EXIT_INFRA_FAILURE
+def exit_code_from_exception(exception: Exception | SystemExit) -> int: 
+    if isinstance(exception, SystemExit): 
+        return EXIT_SIGTERM
+    elif isinstance(exception, MalformedMessageError):
+        return EXIT_TASK_FAILED
+    elif isinstance(exception, NothingToPullError): 
+        return EXIT_OK
+    elif isinstance(exception, AgentRunException):
+        # A wrapped infra error (e.g. a failed clone) stays retryable; anything else is permanent.
+        return EXIT_INFRA_FAILURE if exception.error_code == error_codes.INFRA_FAILURE else EXIT_TASK_FAILED
+    
+    return EXIT_INFRA_FAILURE
