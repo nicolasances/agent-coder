@@ -1,13 +1,10 @@
-
 from runner.agent import AgentRunResult
+from runner.model.exit_codes import exit_code_info
+from runner.outcome import exit_code_from_exception
 from runner.pubsub.task_queue import NothingToPullError, TaskQueue
-from runner.model.exit_codes import EXIT_INFRA_FAILURE, EXIT_SIGTERM, exit_code_from_exception
-
-# The only outcomes worth redelivering: both interrupt a run that may succeed on retry.
-NACK_EXIT_CODES = {EXIT_INFRA_FAILURE, EXIT_SIGTERM}
 
 class QueueAcker:
-    """Decides when to ack or nack messages. The exit code alone decides: nack the retryable ones, ack the rest."""
+    """Decides when to ack or nack messages. The exit code alone decides, through its entry in the exit code table."""
 
     def __init__(self, queue: TaskQueue):
         self.queue = queue
@@ -26,7 +23,7 @@ class QueueAcker:
 
     def _ack_or_nack_exit_code(self, exit_code: int):
 
-        if exit_code in NACK_EXIT_CODES:
+        if exit_code_info(exit_code).nack:
             self.queue.nack()
         else:
             self.queue.ack()

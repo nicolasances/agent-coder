@@ -10,7 +10,7 @@ class SigtermGuard:
     ape-tasks, then raise SystemExit(EXIT_SIGTERM).
 
     The guard does not touch the queue. The Runner catches the SystemExit, and since
-    should_nack(EXIT_SIGTERM) is True it nacks the message, so it is redelivered without
+    EXIT_SIGTERM is a nack code in the exit code table, it nacks the message, so it is redelivered without
     waiting for the lease to expire. SystemExit is not an Exception, so the Agent's
     `except Exception` does not swallow it on the way up.
     """

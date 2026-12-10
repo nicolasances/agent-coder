@@ -1,11 +1,14 @@
+import pytest
 
-from runner.agent import AgentRunException, AgentRunResult
+from runner.agent import AgentRunResult
 from runner.api.ape_tasks import ApeTasksClient
-from runner.model import error_codes
-from runner.model.exit_codes import EXIT_OK, EXIT_NO_CHANGE, EXIT_TASK_FAILED, EXIT_INFRA_FAILURE, EXIT_TIMEOUT, EXIT_SIGTERM
+from runner.api.storage.agent_data import TaskSpecParsingError
+from runner.git.gitops import BaseBranchNotFoundError
+from runner.model.exit_codes import EXIT_CODES, EXIT_OK, EXIT_PR_NOT_FOUND, EXIT_TASK_FAILED, EXIT_MALFORMED_TASK, EXIT_BASE_BRANCH_NOT_FOUND, EXIT_INFRA_FAILURE, EXIT_SKILLS_INSTALL_FAILED, EXIT_SIGTERM
 from runner.model.task import TaskSpec
-from runner.pubsub.task_queue import NothingToPullError
+from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
 from runner.util.results import ApeReporter
+from runner.util.skills import SkillsInstallError
 
 
 class ApeClientMock(ApeTasksClient): 
@@ -18,10 +21,10 @@ class ApeClientMock(ApeTasksClient):
         self.reported_start = True
         self.task_id = task_id
 
-    def report_errored(self, task_id: str, error_code: str, message: str | None = None, **kwargs) -> None:
+    def report_errored(self, task_id: str, exit_code: int, message: str | None = None, **kwargs) -> None:
         self.reported_error = True
         self.task_id = task_id 
-        self.error_code = error_code
+        self.exit_code = exit_code
         self.message = message 
 
     def report_completed(self, task_id: str, task: TaskSpec, pr_url: str) -> None:
@@ -30,139 +33,93 @@ class ApeClientMock(ApeTasksClient):
         self.task = task
         self.pr_url = pr_url
 
-def mock_ape_client() -> ApeClientMock: 
-    return ApeClientMock()
-
 def mock_task() -> TaskSpec: 
     return TaskSpec("123", "https://github.com/puz/bla", "https://github.com/puz/bla/issues/2", "main")
 
 # ------------------------------------------------------------------------------------------------------
-# TESTS
+# TESTS report()
 # ------------------------------------------------------------------------------------------------------
 
-def test_report_ok_when_exit_ok():
-    """When the ApeReporter gets an EXIT_OK with a PR, we should report the task is completed"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
+def test_report_completed_when_exit_ok():
+    ape = ApeClientMock()
 
-    reporter.report(AgentRunResult(EXIT_OK, mock_task(), "pr123"))
+    ApeReporter(ape).report(AgentRunResult(EXIT_OK, mock_task(), "pr123"))
 
     assert(ape.reported_complete == True)
+    assert(ape.reported_error == False)
 
-def test_report_ko_when_exit_ok_with_no_pr(): 
-    """When the ApeReporter gets an EXIT_OK with no PR, we should report the task is errored"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
+@pytest.mark.parametrize("exit_code", [code for code in EXIT_CODES if code != EXIT_OK])
+def test_report_errored_with_the_exit_code_when_not_ok(exit_code):
+    ape = ApeClientMock()
 
-    reporter.report(AgentRunResult(EXIT_OK, mock_task()))
-
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.PR_NOT_FOUND)
-
-def test_report_ko_when_no_change_needed(): 
-    """When we EXIT_NO_CHANGE, we report error"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
-
-    reporter.report(AgentRunResult(EXIT_NO_CHANGE, mock_task()))
+    ApeReporter(ape).report(AgentRunResult(exit_code, mock_task()))
 
     assert(ape.reported_complete == False)
     assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.NO_CHANGE)
+    assert(ape.exit_code == exit_code)
+    assert(ape.message is None)
 
-def test_report_ko_when_task_failed(): 
-    """When we EXIT_TASK_FAILED, we report failure"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
-
-    reporter.report(AgentRunResult(EXIT_TASK_FAILED, mock_task()))
-
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.TASK_FAILED)
-
-def test_report_ko_when_infra_failed(): 
-    """When we EXIT_INFRA_FAILURE, we report failure"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
-
-    reporter.report(AgentRunResult(EXIT_INFRA_FAILURE, mock_task()))
-
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.INFRA_FAILURE)
-
-def test_report_ko_when_sigterm(): 
-    """When we EXIT_SIGTERM, we report failure"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
-
-    reporter.report(AgentRunResult(EXIT_SIGTERM, mock_task()))
-
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.SIGTERM)
-
-def test_report_ko_when_timeout(): 
-    """When we EXIT_TIMEOUT, we report failure"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
-
-    reporter.report(AgentRunResult(EXIT_TIMEOUT, mock_task()))
-
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.TIMEOUT)
+# ------------------------------------------------------------------------------------------------------
+# TESTS report_exception()
+# ------------------------------------------------------------------------------------------------------
 
 def test_ex_nothing_to_pull_reports_nothing():
-    """A NothingToPullError should not report anything to Ape"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
+    ape = ApeClientMock()
 
-    reporter.report_exception(mock_task().task_id, NothingToPullError())
+    ApeReporter(ape).report_exception("", NothingToPullError())
 
     assert(ape.reported_complete == False)
     assert(ape.reported_error == False)
-    assert(ape.reported_start == False)
 
-def test_ex_agent_run_exception_reports_error():
-    """A AgentRunException should report an error, propagating the error code"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
+def test_ex_malformed_message_reports_nothing_as_there_is_no_task_id():
+    """Drift: used to post TASK_FAILED to /tasks//updates"""
+    ape = ApeClientMock()
 
-    reporter.report_exception(mock_task().task_id, AgentRunException(error_codes.BASE_BRANCH_NOT_FOUND))
+    ApeReporter(ape).report_exception("", MalformedMessageError("bad envelope"))
 
-    assert(ape.reported_complete == False)
+    assert(ape.reported_error == False)
+
+def test_ex_without_task_id_reports_nothing_whatever_the_code():
+    ape = ApeClientMock()
+
+    ApeReporter(ape).report_exception("", Exception("boom"))
+
+    assert(ape.reported_error == False)
+
+@pytest.mark.parametrize("exception, exit_code", [
+    (TaskSpecParsingError("bad spec"), EXIT_MALFORMED_TASK),
+    (BaseBranchNotFoundError("no such branch"), EXIT_BASE_BRANCH_NOT_FOUND),
+    (SkillsInstallError("npx failed"), EXIT_SKILLS_INSTALL_FAILED),
+    (Exception("boom"), EXIT_INFRA_FAILURE),
+])
+def test_ex_reports_the_exit_code_of_the_exception(exception, exit_code):
+    """Drift: the catch-all used to be reported as TASK_FAILED while it exits 30, SkillsInstallError was never reported as such"""
+    ape = ApeClientMock()
+
+    ApeReporter(ape).report_exception(mock_task().task_id, exception)
+
     assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.BASE_BRANCH_NOT_FOUND)
+    assert(ape.exit_code == exit_code)
 
-    reporter.report_exception(mock_task().task_id, AgentRunException(error_codes.TASK_FAILED))
+def test_ex_sends_the_exception_text_as_error_message():
+    ape = ApeClientMock()
 
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.TASK_FAILED)
+    ApeReporter(ape).report_exception(mock_task().task_id, BaseBranchNotFoundError("Base branch 'dev' does not exist"))
 
-def test_ex_sigterm_reports_error():
-    """A SystemExit should report an error, with code SIGTERM"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
+    assert(ape.message == "Base branch 'dev' does not exist")
 
-    reporter.report_exception(mock_task().task_id, SystemExit(""))
+def test_ex_without_text_sends_no_message_so_the_fixed_one_is_used():
+    ape = ApeClientMock()
 
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.SIGTERM)
+    ApeReporter(ape).report_exception(mock_task().task_id, TaskSpecParsingError())
 
-def text_ex_generic_exception_report_failure():
-    """A Exception should report an error, with code INFRA_FAILURE"""
-    ape = mock_ape_client()
-    reporter = ApeReporter(ape)
+    assert(ape.message is None)
 
-    reporter.report_exception(mock_task().task_id, Exception(""))
+def test_ex_sigterm_reports_sigterm_with_the_fixed_message():
+    """The text of a SystemExit is its exit status ('143'), not a message"""
+    ape = ApeClientMock()
 
-    assert(ape.reported_complete == False)
-    assert(ape.reported_error == True)
-    assert(ape.error_code == error_codes.INFRA_FAILURE)
+    ApeReporter(ape).report_exception(mock_task().task_id, SystemExit(EXIT_SIGTERM))
 
-
+    assert(ape.exit_code == EXIT_SIGTERM)
+    assert(ape.message is None)

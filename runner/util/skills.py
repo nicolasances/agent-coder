@@ -6,7 +6,7 @@ import subprocess
 SKILLS_REPO = "nicolasances/skills-coding"
 
 class SkillsInstallError(RuntimeError):
-    """The Skill Pack could not be installed. Maps to exit code 30 (infra failure, retryable)."""
+    """The Skill Pack could not be installed. Maps to exit code 31 (retryable)."""
 
 def install_skills() -> None:
 

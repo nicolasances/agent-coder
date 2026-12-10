@@ -3,7 +3,8 @@ from typing import Callable
 
 from runner.agent import Agent
 from runner.api.ape_tasks import ApeTasksClient
-from runner.model.exit_codes import EXIT_SIGTERM, EXIT_INFRA_FAILURE, EXIT_NO_CHANGE, EXIT_OK, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_VALIDATION_FAILED, exit_code_from_exception, map_harness_exit
+from runner.model.exit_codes import EXIT_INFRA_FAILURE
+from runner.outcome import exit_code_from_exception
 from runner.util.ack import QueueAcker
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import TaskQueue
