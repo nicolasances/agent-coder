@@ -37,13 +37,13 @@
   task id, to trace a run back to the request that queued it.
 - Runs last up to 3 hours, longer than Pub/Sub's 600s maximum ack deadline, so the pod
   extends its own lease every 5 minutes from a background thread.
-- The exit code decides the Pub/Sub outcome: `30` (infra failure) and SIGTERM nack, every
-  other code acks; a crash, OOM or eviction lets the lease expire and the message is
+- The exit code decides the Pub/Sub outcome: the `3x` codes (infra failure, skills install
+  failure) and SIGTERM (`143`) nack, every other code acks; a crash, OOM or eviction lets the lease expire and the message is
   redelivered. There is no dead-letter topic yet: redelivery is only slowed by exponential
   backoff and bounded by the subscription's 1-day retention. See
   [concept.md §4.5](concept.md#45-exit-code-taxonomy).
 - Delivery is at-least-once, so before running the agent the pod checks for an open PR for
-  the issue and, if one exists, acks and exits `0` without running it.
+  the issue and, if one exists, acks and exits `0` without running it. An agent run that succeeds but leaves no open PR exits `11`.
 - Timeouts are layered: `TASK_TIMEOUT_SECONDS` (3h, exit `40`, ack) inside Kubernetes'
   `activeDeadlineSeconds` (3h15m, backstop only).
 - CI builds and pushes the image, then patches the ScaledJob's image with

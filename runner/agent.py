@@ -1,21 +1,18 @@
 
 import os
 
-from runner.model.exceptions import AgentRunException
 from runner.model.task import TaskSpec
-from runner.model.exit_codes import EXIT_OK, map_harness_exit
-from runner.model import error_codes
-from runner.git.gitops import BaseBranchNotFoundError, GitOps
-from runner.api.storage.agent_data import TaskDataStorage, TaskSpecParsingError
+from runner.model.exit_codes import EXIT_OK, EXIT_PR_NOT_FOUND, map_harness_exit
+from runner.git.gitops import GitOps
+from runner.api.storage.agent_data import TaskDataStorage
 from runner.harness.claude import Claude
 from runner.harness.harness import HarnessInit
 
 class AgentRunResult:
 
-    def __init__(self, exit_code: int, task: TaskSpec, pr: str | None = None, error_code: str | None = None):
+    def __init__(self, exit_code: int, task: TaskSpec, pr: str | None = None):
         self.exit_code = exit_code
         self.pr = pr
-        self.error_code = error_code
         self.task = task
 
 class Agent: 
@@ -33,7 +30,7 @@ class Agent:
 
         pr = None
 
-        task = self.get_task()
+        task = self.task_data_storage.get_task()
 
         git = GitOps(repoURL=task.repo_url, branch=task.base_branch)
         
@@ -46,35 +43,22 @@ class Agent:
             print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
             return AgentRunResult(EXIT_OK, task, existing_pr)
 
-        self.clone_repo(git)
+        git.clone_repo()
 
         # Run the harness on the task
         harness_exit_code = self.harness.run_task(task, workdir=git.local_path, timeout_seconds=self.timeout_seconds)
 
         exit_code = map_harness_exit(harness_exit_code)
 
-        # Report the outcome
+        # A successful run must have left an open PR behind
         if exit_code == EXIT_OK:
             pr = git.find_open_pr_url_for_issue(task.issue_url)
+
+            if not pr:
+                exit_code = EXIT_PR_NOT_FOUND
 
         return AgentRunResult(exit_code, task, pr)
 
     def stop(self): 
         if self.harness: 
             self.harness.stop()
-
-    def get_task(self) -> TaskSpec: 
-        try: 
-            return self.task_data_storage.get_task()
-        except TaskSpecParsingError as e: 
-            raise AgentRunException(error_codes.MALFORMED_TASK)
-
-    def clone_repo(self, git: GitOps): 
-        try: 
-            git.clone_repo() 
-        except BaseBranchNotFoundError as e: 
-            print(e, flush=True)
-            raise AgentRunException(error_codes.BASE_BRANCH_NOT_FOUND)
-        except Exception as e: 
-            print(e, flush=True)
-            raise AgentRunException(error_codes.INFRA_FAILURE)

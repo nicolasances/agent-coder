@@ -1,12 +1,13 @@
+import pytest
 
-from runner.agent import AgentRunException, AgentRunResult
-from runner.api.ape_tasks import ApeTasksClient
-from runner.model import error_codes
-from runner.model.exit_codes import EXIT_OK, EXIT_NO_CHANGE, EXIT_TASK_FAILED, EXIT_INFRA_FAILURE, EXIT_TIMEOUT, EXIT_SIGTERM, EXIT_VALIDATION_FAILED
+from runner.agent import AgentRunResult
+from runner.api.storage.agent_data import TaskSpecParsingError
+from runner.git.gitops import BaseBranchNotFoundError
+from runner.model.exit_codes import EXIT_CODES, EXIT_OK, EXIT_NO_CHANGE, EXIT_PR_NOT_FOUND, EXIT_TASK_FAILED, EXIT_VALIDATION_FAILED, EXIT_MALFORMED_TASK, EXIT_BASE_BRANCH_NOT_FOUND, EXIT_MALFORMED_MESSAGE, EXIT_INFRA_FAILURE, EXIT_SKILLS_INSTALL_FAILED, EXIT_TIMEOUT, EXIT_SIGTERM
 from runner.model.task import TaskSpec
 from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError, TaskQueue
 from runner.util.ack import QueueAcker
-from runner.util.results import ApeReporter
+from runner.util.skills import SkillsInstallError
 
 
 class QueueMock(TaskQueue): 
@@ -23,120 +24,58 @@ class QueueMock(TaskQueue):
 def mock_task() -> TaskSpec: 
     return TaskSpec("123", "https://github.com/puz/bla", "https://github.com/puz/bla/issues/2", "main")
 
+ACKED_EXIT_CODES = [EXIT_OK, EXIT_NO_CHANGE, EXIT_PR_NOT_FOUND, EXIT_TASK_FAILED, EXIT_VALIDATION_FAILED, EXIT_MALFORMED_TASK, EXIT_BASE_BRANCH_NOT_FOUND, EXIT_MALFORMED_MESSAGE, EXIT_TIMEOUT]
+NACKED_EXIT_CODES = [EXIT_INFRA_FAILURE, EXIT_SKILLS_INSTALL_FAILED, EXIT_SIGTERM]
+
 # ------------------------------------------------------------------------------------------------------
 # TESTS ack_or_nack()
 # ------------------------------------------------------------------------------------------------------
 
-def test_exit_ok_should_ack():
-    """EXIT_OK should give an ack"""
+def test_every_exit_code_is_covered_by_these_tests():
+    assert set(ACKED_EXIT_CODES + NACKED_EXIT_CODES) == set(EXIT_CODES)
+
+@pytest.mark.parametrize("exit_code", ACKED_EXIT_CODES)
+def test_exit_code_should_ack(exit_code):
     queue = QueueMock()
     acker = QueueAcker(queue)
 
-    acker.ack_or_nack(AgentRunResult(EXIT_OK, mock_task(), "pr123"))
+    acker.ack_or_nack(AgentRunResult(exit_code, mock_task()))
 
     assert(queue.acked is True)
     assert(queue.nacked is False)
 
-def test_infra_failure_should_nack():
-    """EXIT_INFRA_FAILURE should give a nack: worth retrying, might be temporary"""
+@pytest.mark.parametrize("exit_code", NACKED_EXIT_CODES)
+def test_exit_code_should_nack(exit_code):
     queue = QueueMock()
     acker = QueueAcker(queue)
 
-    acker.ack_or_nack(AgentRunResult(EXIT_INFRA_FAILURE, mock_task()))
+    acker.ack_or_nack(AgentRunResult(exit_code, mock_task()))
 
     assert(queue.acked is False)
     assert(queue.nacked is True)
-
-def test_no_change_should_ack():
-    """EXIT_NO_CHANGE should give an ack"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_NO_CHANGE, mock_task()))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-def test_task_failed_should_ack_whatever_the_error_code():
-    """The exit code alone decides: EXIT_TASK_FAILED acks, even if the result carries error code INFRA_FAILURE"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_TASK_FAILED, mock_task(), error_code=error_codes.INFRA_FAILURE))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-def test_validation_failed_should_ack():
-    """EXIT_VALIDATION_FAILED should ack: retrying would most likely produce the same result"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_VALIDATION_FAILED, mock_task()))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-def test_task_failed_non_infra_reasons_should_ack():
-    """EXIT_TASK_FAILED should ack: not worth retrying"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_TASK_FAILED, mock_task(), error_code=error_codes.BASE_BRANCH_NOT_FOUND))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_TASK_FAILED, mock_task(), error_code=error_codes.MALFORMED_TASK))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_TASK_FAILED, mock_task(), error_code=error_codes.NO_CHANGE))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-def test_timeout_should_ack():
-    """EXIT_TIMEOUT should ack to avoid infinite loop of timeouts and token spend"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_TIMEOUT, mock_task()))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-def test_sigterm_should_nack():
-    """EXIT_SIGTERM should nack: pod killed unexpectedly - worth retrying"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack(AgentRunResult(EXIT_SIGTERM, mock_task()))
-
-    assert(queue.acked is False)
-    assert(queue.nacked is True)
-
 
 # ------------------------------------------------------------------------------------------------------
 # TESTS ack_or_nack_exception()
 # ------------------------------------------------------------------------------------------------------
-def test_system_exit_should_nack():
-    """SystemExit is a SIGTERM and should nack: pod killed unexpectedly - worth retrying"""
+
+@pytest.mark.parametrize("exception", [SystemExit(143), SkillsInstallError("npx failed"), Exception("Secret Manager unavailable"), RuntimeError("gh pr list failed")])
+def test_exception_should_nack(exception):
+    """SIGTERM, skills install failures and unexpected exceptions are worth retrying"""
     queue = QueueMock()
     acker = QueueAcker(queue)
 
-    acker.ack_or_nack_exception(SystemExit(""))
+    acker.ack_or_nack_exception(exception)
 
     assert(queue.acked is False)
     assert(queue.nacked is True)
 
-def test_malformed_error_should_ack():
-    """MalformedMessageError is a queue problem: should ack cause can't be fixed"""
+@pytest.mark.parametrize("exception", [MalformedMessageError("bad"), TaskSpecParsingError(), BaseBranchNotFoundError("no such branch")])
+def test_exception_should_ack(exception):
+    """Permanent failures: a retry can't fix them"""
     queue = QueueMock()
     acker = QueueAcker(queue)
 
-    acker.ack_or_nack_exception(MalformedMessageError(""))
+    acker.ack_or_nack_exception(exception)
 
     assert(queue.acked is True)
     assert(queue.nacked is False)
@@ -150,58 +89,3 @@ def test_nothing_to_pull_error_should_not_do_anything():
 
     assert(queue.acked is False)
     assert(queue.nacked is False)
-
-def test_agent_exception_infra_should_nack():
-    """AgentRunException with error code INFRA_FAILURE should nack - worth retrying"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack_exception(AgentRunException(error_codes.INFRA_FAILURE))
-
-    assert(queue.acked is False)
-    assert(queue.nacked is True)
-
-def test_agent_exception_other_errors_should_ack():
-    """AgentRunException with error code <> INFRA_FAILURE should ack - not fixable, most likely"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack_exception(AgentRunException(error_codes.TASK_FAILED))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-    acker.ack_or_nack_exception(AgentRunException(error_codes.SKILLS_INSTALL_FAILED))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-    acker.ack_or_nack_exception(AgentRunException(error_codes.TIMEOUT))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-    acker.ack_or_nack_exception(AgentRunException(error_codes.BASE_BRANCH_NOT_FOUND))
-
-    assert(queue.acked is True)
-    assert(queue.nacked is False)
-
-def test_generic_exception_should_nack():
-    """Any other exception (secrets, GCS, gh, harness, ...) is an infra failure: nack, worth retrying"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack_exception(Exception("Secret Manager unavailable"))
-
-    assert(queue.acked is False)
-    assert(queue.nacked is True)
-
-def test_runtime_error_should_nack():
-    """A RuntimeError (e.g. a failed gh call) is an infra failure: nack, worth retrying"""
-    queue = QueueMock()
-    acker = QueueAcker(queue)
-
-    acker.ack_or_nack_exception(RuntimeError("gh pr list failed with exit code 1"))
-
-    assert(queue.acked is False)
-    assert(queue.nacked is True)

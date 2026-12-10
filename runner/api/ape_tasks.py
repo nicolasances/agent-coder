@@ -10,8 +10,8 @@ import os
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from runner.model import error_codes
 from runner.gcp.gcp_secrets import SecretManager
+from runner.model.exit_codes import exit_code_info
 from runner.model.task import TaskSpec
 
 STATUS_STARTED = "STARTED"
@@ -69,10 +69,13 @@ class ApeTasksClient:
         """Post STARTED. Best effort: the client logs a failure and never raises."""
         self.post_update(task_id, STATUS_STARTED, {"timestamp": utc_timestamp()})
 
-    def report_errored(self, task_id: str, error_code: str, message: str | None = None, **kwargs) -> None:
-        """Post ERRORED. Best effort: the client logs a failure and never raises."""
+    def report_errored(self, task_id: str, exit_code: int, message: str | None = None, **kwargs) -> None:
+        """Post ERRORED with the name of the exit code as errorCode. Without a message, the exit code's fixed one is sent.
+        Best effort: the client logs a failure and never raises."""
 
-        self.post_update(task_id, STATUS_ERRORED, {"timestamp": utc_timestamp(), "errorCode": error_code, "errorMessage": message or error_codes.ERROR_MESSAGES[error_code]}, **kwargs)
+        info = exit_code_info(exit_code)
+
+        self.post_update(task_id, STATUS_ERRORED, {"timestamp": utc_timestamp(), "errorCode": info.name, "errorMessage": message or info.message}, **kwargs)
 
     def report_completed(self, task_id: str, task: TaskSpec, pr_url: str) -> None:
         self.post_update(task_id, STATUS_COMPLETED, {"timestamp": utc_timestamp(), "info": {"issueURL": task.issue_url, "repoURL": task.repo_url, "prURL": pr_url}})

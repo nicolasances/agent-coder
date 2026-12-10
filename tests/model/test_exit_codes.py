@@ -1,57 +1,57 @@
+from runner.model.exit_codes import EXIT_CODES, EXIT_OK, EXIT_NO_CHANGE, EXIT_PR_NOT_FOUND, EXIT_TASK_FAILED, EXIT_VALIDATION_FAILED, EXIT_MALFORMED_TASK, EXIT_BASE_BRANCH_NOT_FOUND, EXIT_MALFORMED_MESSAGE, EXIT_INFRA_FAILURE, EXIT_SKILLS_INSTALL_FAILED, EXIT_TIMEOUT, EXIT_SIGTERM, exit_code_info, map_harness_exit
 
-from runner.agent import AgentRunException
-from runner.model.exit_codes import exit_code_from_exception, map_harness_exit
-from runner.pubsub.task_queue import MalformedMessageError, NothingToPullError
-from runner.model.exit_codes import EXIT_OK, EXIT_NO_CHANGE, EXIT_TASK_FAILED, EXIT_INFRA_FAILURE, EXIT_TIMEOUT, EXIT_SIGTERM, EXIT_VALIDATION_FAILED
 
-def test_malformed_message_is_task_failed(): 
-    code = exit_code_from_exception(MalformedMessageError())
-    
-    assert(code == EXIT_TASK_FAILED)
+def test_every_exit_code_has_a_name_and_a_fixed_message():
+    for code, info in EXIT_CODES.items():
+        assert info.name, code
+        assert info.message, code
 
-def test_nothing_to_pull_is_ok(): 
-    code = exit_code_from_exception(NothingToPullError())
-    
-    assert(code == EXIT_OK)
 
-def test_system_exit_is_sigterm(): 
-    code = exit_code_from_exception(SystemExit(""))
-    
-    assert(code == EXIT_SIGTERM)
+def test_names_are_the_error_codes_ape_tasks_already_knows():
+    expected = {
+        EXIT_NO_CHANGE: "NO_CHANGE",
+        EXIT_PR_NOT_FOUND: "PR_NOT_FOUND",
+        EXIT_TASK_FAILED: "TASK_FAILED",
+        EXIT_VALIDATION_FAILED: "VALIDATION_FAILED",
+        EXIT_MALFORMED_TASK: "MALFORMED_TASK",
+        EXIT_BASE_BRANCH_NOT_FOUND: "BASE_BRANCH_NOT_FOUND",
+        EXIT_MALFORMED_MESSAGE: "MALFORMED_MESSAGE",
+        EXIT_INFRA_FAILURE: "INFRA_FAILURE",
+        EXIT_SKILLS_INSTALL_FAILED: "SKILLS_INSTALL_FAILED",
+        EXIT_TIMEOUT: "TIMEOUT",
+        EXIT_SIGTERM: "SIGTERM",
+    }
 
-def test_agent_run_exception_is_task_failed(): 
-    code = exit_code_from_exception(AgentRunException(""))
-    
-    assert(code == EXIT_TASK_FAILED)
+    for code, name in expected.items():
+        assert exit_code_info(code).name == name
 
-def test_generic_exception_is_infra_failure(): 
-    code = exit_code_from_exception(Exception(""))
-    
-    assert(code == EXIT_INFRA_FAILURE)
+
+def test_values_follow_the_documented_ranges():
+    assert (EXIT_OK, EXIT_NO_CHANGE, EXIT_PR_NOT_FOUND) == (0, 10, 11)
+    assert (EXIT_TASK_FAILED, EXIT_VALIDATION_FAILED, EXIT_MALFORMED_TASK, EXIT_BASE_BRANCH_NOT_FOUND, EXIT_MALFORMED_MESSAGE) == (20, 21, 22, 23, 24)
+    assert (EXIT_INFRA_FAILURE, EXIT_SKILLS_INSTALL_FAILED) == (30, 31)
+    assert (EXIT_TIMEOUT, EXIT_SIGTERM) == (40, 143)
+
+
+def test_only_infra_failures_and_sigterm_are_nacked():
+    nacked = {code for code, info in EXIT_CODES.items() if info.nack}
+
+    assert nacked == {EXIT_INFRA_FAILURE, EXIT_SKILLS_INSTALL_FAILED, EXIT_SIGTERM}
+
+
+def test_fixed_messages_do_not_quote_exit_code_numbers():
+    for code, info in EXIT_CODES.items():
+        assert "exit code" not in info.message.lower(), code
+
 
 def test_harness_success_maps_to_ok():
     assert map_harness_exit(0) == EXIT_OK
 
 
-def test_harness_taxonomy_codes_pass_through_unchanged():
-    for code in [EXIT_NO_CHANGE, EXIT_TASK_FAILED, EXIT_VALIDATION_FAILED, EXIT_INFRA_FAILURE, EXIT_TIMEOUT]:
-        assert map_harness_exit(code) == code
+def test_harness_timeout_passes_through():
+    assert map_harness_exit(40) == EXIT_TIMEOUT
 
 
-def test_unknown_nonzero_harness_exit_maps_to_task_failed():
-    assert map_harness_exit(1) == EXIT_TASK_FAILED
-
-
-def test_agent_run_exception_with_infra_failure_is_infra_failure():
-    """A clone error is wrapped as AgentRunException(INFRA_FAILURE): it must stay retryable (exit 30)"""
-    from runner.model import error_codes
-
-    code = exit_code_from_exception(AgentRunException(error_codes.INFRA_FAILURE))
-
-    assert(code == EXIT_INFRA_FAILURE)
-
-def test_agent_run_exception_with_permanent_error_is_task_failed():
-    from runner.model import error_codes
-
-    for error_code in [error_codes.BASE_BRANCH_NOT_FOUND, error_codes.MALFORMED_TASK]:
-        assert exit_code_from_exception(AgentRunException(error_code)) == EXIT_TASK_FAILED
+def test_any_other_harness_exit_maps_to_task_failed():
+    for code in [1, 2, 10, 21, 30, 31, 143]:
+        assert map_harness_exit(code) == EXIT_TASK_FAILED, code

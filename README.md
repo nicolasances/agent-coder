@@ -97,12 +97,16 @@ no free-form prompt field — a run is always the implementation of one specific
 
 | Outcome | Exit code | Pub/Sub |
 |---|---|---|
-| PR opened | `0` | ack |
-| Open PR for the issue already exists (duplicate delivery) | `0` | ack, agent not run |
+| PR opened, or an open PR for the issue already exists (agent not run) | `0` | ack |
 | No change needed | `10` | ack |
+| Agent succeeded but no open PR found | `11` | ack |
 | Task failed | `20` | ack |
 | Validation failed | `21` | ack |
-| Infra failure (GCS, Secret Manager, clone, push, ...) | `30` | **nack** (redelivered) |
+| Task File malformed | `22` | ack |
+| Base branch not found | `23` | ack |
+| Pub/Sub message malformed | `24` | ack |
+| Infra failure (GCS, Secret Manager, clone, push, any unexpected exception) | `30` | **nack** (redelivered) |
+| Skills install failed | `31` | **nack** (redelivered) |
 | Timeout | `40` | ack |
 | Crash / OOM / eviction | n/a | lease expires, redelivered |
 | SIGTERM | `143` | **nack immediately**, agent stopped |
@@ -110,7 +114,7 @@ no free-form prompt field — a run is always the implementation of one specific
 There is no dead-letter topic yet: a nacked message is redelivered (with exponential backoff)
 until it is acked or its 1-day retention expires, and each redelivery starts a pod. A message
 that keeps failing has to be purged from the subscription by hand. A non-zero exit code from
-the agent CLI that is not in this table is treated as `20`: the CLI does not let us tell
+the agent CLI other than the runner's own timeout (`40`) is treated as `20`: the CLI does not let us tell
 "could not solve it" from "model unreachable", and retrying a long run is the expensive
 mistake. A message that is not a Toto envelope of type `taskRequested` with a `data.taskId` is acked
 and dropped (the old raw `{"taskId": "..."}` body included). The envelope's `cid` is logged

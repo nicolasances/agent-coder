@@ -29,28 +29,35 @@ URL to post with.
 
 ### Outcome to status
 
-| Outcome | Status | `errorCode` / `info` |
-|---|---|---|
-| exit 0, open PR found | `COMPLETED` | `info: { issueURL, repoURL, prURL }` |
-| exit 0, no open PR found for the issue | `ERRORED` | `PR_NOT_FOUND` |
-| Idempotency skip (open PR already exists) | `COMPLETED` | `info` with the existing PR's URL |
-| exit 10 | `ERRORED` | `NO_CHANGE` (`COMPLETED` requires a `prURL`) |
-| exit 20 | `ERRORED` | `TASK_FAILED` |
-| Missing base branch (exit 20) | `ERRORED` | `BASE_BRANCH_NOT_FOUND` |
-| exit 21 | `ERRORED` | `VALIDATION_FAILED` |
-| exit 30 (any exception) | `ERRORED` | `INFRA_FAILURE` |
-| Skills install failed (exit 30) | `ERRORED` | `SKILLS_INSTALL_FAILED` |
-| exit 40 | `ERRORED` | `TIMEOUT` |
-| SIGTERM (exit 143) | `ERRORED` | `SIGTERM` |
+The `errorCode` is the **name** of the run's exit code, from the table in
+[`concept.md` §4.5](../concept.md#45-exit-code-taxonomy). The same code decides the ack/nack.
+
+| Outcome | Exit code | Status | `errorCode` / `info` |
+|---|---|---|---|
+| Open PR found | 0 | `COMPLETED` | `info: { issueURL, repoURL, prURL }` |
+| Idempotency skip (open PR already exists) | 0 | `COMPLETED` | `info` with the existing PR's URL |
+| Agent succeeded, no open PR found for the issue | 11 | `ERRORED` | `PR_NOT_FOUND` |
+| No change needed | 10 | `ERRORED` | `NO_CHANGE` (`COMPLETED` requires a `prURL`) |
+| Task failed | 20 | `ERRORED` | `TASK_FAILED` |
+| Validation failed | 21 | `ERRORED` | `VALIDATION_FAILED` |
+| Task File malformed | 22 | `ERRORED` | `MALFORMED_TASK` |
+| Missing base branch | 23 | `ERRORED` | `BASE_BRANCH_NOT_FOUND` |
+| Pub/Sub message malformed | 24 | nothing posted | no task id |
+| Infra failure, or any unexpected exception | 30 | `ERRORED` | `INFRA_FAILURE` |
+| Skills install failed | 31 | `ERRORED` | `SKILLS_INSTALL_FAILED` |
+| Timeout | 40 | `ERRORED` | `TIMEOUT` |
+| SIGTERM | 143 | `ERRORED` | `SIGTERM` |
 
 - The PR URL comes from `gh pr list`, using the same matching as the idempotency check
-  ([`runner/git/pr_check.py`](../../runner/git/pr_check.py)), after exit 0 and in the idempotency skip.
+  ([`runner/git/pr_check.py`](../../runner/git/pr_check.py)), after a successful agent run and in the idempotency skip.
 - `errorMessage` is the exception text when there is one (git's stderr, the base branch message),
-  otherwise a fixed sentence per code (e.g. "The agent exited with code 20.").
+  otherwise the exit code's fixed sentence (e.g. "The agent could not complete the task."). Fixed
+  sentences never quote exit code numbers. SIGTERM always sends its fixed sentence, as the text of a `SystemExit` is only a status.
+- **No report is posted when there is no task id**, whatever the code.
 - `ERRORED` is posted for infra failures too, even though the message is nacked and redelivered:
-  ape-tasks allows `ERRORED → STARTED`, and `STARTED → STARTED`.
-- The exit code and the ack/nack decision are the ones of the run: an `ERRORED` from `PR_NOT_FOUND`
-  still exits 0.
+  ape-tasks allows `ERRORED → STARTED`, and `STARTED → STARTED`. The same goes for `SKILLS_INSTALL_FAILED`
+  and `SIGTERM`, which are also nacked.
+- The status and the ack/nack decision come from the same exit code, so they can't disagree.
 
 ### SIGTERM
 After the nack and before exiting, `SigtermGuard.handle()` posts `ERRORED` (`SIGTERM`, "Run
@@ -68,7 +75,9 @@ logs a 404. Local runs therefore need `APE_TASKS_API_URL` and access to the secr
 
 ## Where
 - `runner/ape_tasks.py` — `ApeTasksClient.post_update()`, `ape_tasks_api_url()`, `utc_timestamp()`
-- `runner/error_codes.py` — the error codes and their fixed messages
+- `runner/model/exit_codes.py` — the exit code table: name (`errorCode`), fixed message, ack/nack
+- `runner/outcome.py` — `exit_code_from_exception()`
+- `runner/util/results.py` — `ApeReporter`
 - `runner/main.py` — `execute_task()`, `run_started_task()`
 - `runner/shutdown.py` — `SigtermGuard.handle()`
 - `runner/git/pr_check.py` — `find_open_pr_url_for_issue()`

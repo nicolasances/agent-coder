@@ -10,10 +10,12 @@ comes from the queued Task Message (queue mode) or from the `TASK_ID` environmen
   envelope (`{timestamp, cid, id, type, msg, data}`, as totoms publishes it) with
   `type: "taskRequested"` and the id in `data.taskId`. Anything else (not JSON, another type,
   no `data.taskId`, the old raw `{"taskId": "..."}` body) is acked, logged and dropped, and the
-  run exits `20`. The envelope's `cid` is logged next to the task id; a missing `cid` is fine.
+  run exits `24` (`MALFORMED_MESSAGE`). The envelope's `cid` is logged next to the task id; a missing `cid` is fine.
 - `STARTED` is posted to ape-tasks before the Task File is resolved, and a resolution failure is
-  reported as `ERRORED` (`INFRA_FAILURE`). See [Task status updates](./task-status-updates.md).
-  An empty subscription or a dropped malformed message posts nothing.
+  reported as `ERRORED`. See [Task status updates](./task-status-updates.md).
+  An empty subscription or a dropped malformed message posts nothing (there is no task id).
+- A Task File in the bucket that can't be parsed (not JSON, a missing required field) exits `22`
+  (`MALFORMED_TASK`, acked) and is reported as `ERRORED` / `MALFORMED_TASK`.
 - **Local mode**: the task id is `TASK_ID`.
 - **Task id format**: `ape-tasks` mints the id as `YYYY.MM.DD-<hash>` (UTC date + 8 random hex chars,
   e.g. `2026.11.29-3f9a1c7e`), so the Task Folder is `coder/2026.11.29-3f9a1c7e/`. agent-coder treats the id as
