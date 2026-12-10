@@ -623,41 +623,69 @@ execution time. This is already true of the current Dockerfile and must stay tru
 
 ### 4.5 Exit code taxonomy
 
-This is load-bearing, not cosmetic: **a Temporal retry policy keys off it**, so it belongs
-in the contract rather than in the implementation. The critical distinction is between
-failures that are worth retrying and failures that are not.
+The exit code is the **single taxonomy** of a run's outcome. It drives the process exit, the
+Pub/Sub ack/nack and the `errorCode` sent to ape-tasks. There is no separate error-code
+vocabulary: the string sent to ape-tasks is the **name** of the exit code. The table lives in
+`runner/model/exit_codes.py` and holds, per code, the name, a fixed message and an explicit
+ack/nack. Nothing else decides these things.
 
-| Code | Meaning | Retry? |
+The ranges are a convention for readers, not something the code computes:
+
+| Range | Meaning | Pub/Sub |
 |---|---|---|
-| `0` | PR opened. | No |
-| `10` | No change needed — agent concluded correctly that nothing was required. | No |
-| `20` | Task failed — the agent could not solve it. | **No.** Retrying wastes tokens to reach the same conclusion. |
-| `21` | Validation failed — changes were produced but did not pass checks. | No, in v1 |
-| `30` | Infra failure — clone failed, model unreachable, push rejected, skills fetch failed. | **Yes** |
-| `40` | Timeout. | Orchestrator's judgement |
+| `0` | Success | ack |
+| `1x` | Finished, no PR to show | ack |
+| `2x` | Permanent failure, a retry can't fix it | ack |
+| `3x` | Infra failure, a retry may fix it | nack |
+| `4x` | Timeout | ack |
+| `143` | SIGTERM | nack |
 
-Collapsing `20` and `30` into a single non-zero code is the mistake this table exists to
-prevent. They demand opposite responses.
+| Code | Name (`errorCode`) | Pub/Sub | Notes |
+|---|---|---|---|
+| `0` | (`COMPLETED`) | ack | PR found, or an open PR for the issue already exists (idempotency skip) |
+| `10` | `NO_CHANGE` | ack | The agent concluded nothing was required. Nothing produces it yet |
+| `11` | `PR_NOT_FOUND` | ack | The agent exited successfully but no open PR was found |
+| `20` | `TASK_FAILED` | ack | The agent could not solve it (also any unknown non-zero code from the agent CLI) |
+| `21` | `VALIDATION_FAILED` | ack | Nothing produces it yet |
+| `22` | `MALFORMED_TASK` | ack | The Task File in the bucket can't be parsed |
+| `23` | `BASE_BRANCH_NOT_FOUND` | ack | The base branch does not exist in the repo |
+| `24` | `MALFORMED_MESSAGE` | ack | Malformed Pub/Sub message. No task id, so nothing is reported |
+| `30` | `INFRA_FAILURE` | **nack** | Clone, secrets, GCS, push, ... Also the catch-all for any unexpected exception |
+| `31` | `SKILLS_INSTALL_FAILED` | **nack** | The Skill Pack could not be installed |
+| `40` | `TIMEOUT` | ack | `TASK_TIMEOUT_SECONDS` elapsed |
+| `143` | `SIGTERM` | **nack** | Pod evicted or scaled down, agent stopped |
 
-**(Revised 2026-11-22, issue #8 — the code now drives Pub/Sub ack/nack.)** There is no
-Temporal retry policy; the retry decision is the nack:
+Collapsing permanent and infra failures into a single non-zero code is the mistake this
+table exists to prevent. They demand opposite responses. The codes stay in 3–125, away from
+`1` (uncaught Python exception), `2`, `126`/`127` and `128+n` (signals). A crash, OOM or
+eviction exits with none of these: the lease expires and the message is redelivered.
+There is no Temporal retry policy; the retry decision is the nack, and Pub/Sub does the
+retrying (exponential backoff until the 1-day retention expires; no dead-letter topic yet).
 
-| Outcome | Exit code | Pub/Sub |
-|---|---|---|
-| PR opened, or an open PR for the issue already exists | `0` | ack |
-| No change needed | `10` | ack |
-| Task failed | `20` | ack |
-| Validation failed | `21` | ack |
-| Infra failure | `30` | **nack** (retried with backoff until the 1-day retention expires; no dead-letter topic yet) |
-| Timeout (`TASK_TIMEOUT_SECONDS`) | `40` | ack |
-| Crash / OOM / eviction | n/a | lease expires, retried |
-| SIGTERM | `143` | nack immediately, agent stopped |
+**Exception to exit code.** One function, `exit_code_from_exception` in `runner/outcome.py`,
+maps an exception to a code:
 
-Implementation notes: any exception in the runner (GCS, Secret Manager, clone, push) maps
-to `30`. A non-zero code from the agent CLI outside the taxonomy maps to `20`, because the
-CLI cannot distinguish "could not solve it" from "model unreachable" (so a model outage is
-currently acked rather than retried: a known gap). Because a run can last 3 hours, past
-Pub/Sub's 600s ack-deadline cap, a background heartbeat extends the lease every 5 minutes.
+| Exception | Code |
+|---|---|
+| `SystemExit` (SIGTERM) | `143` |
+| `NothingToPullError` | `0` (nothing to ack, nothing reported) |
+| `MalformedMessageError` | `24` |
+| `TaskSpecParsingError` | `22` |
+| `BaseBranchNotFoundError` | `23` |
+| `SkillsInstallError` | `31` |
+| anything else | `30` |
+
+`ApeReporter` and `QueueAcker` read the table for the code. `errorMessage` is the exception
+text when there is one, otherwise the code's fixed message. No report is posted when there is
+no task id.
+
+Implementation notes: a code from the agent CLI is mapped by `map_harness_exit`: `0` stays `0`,
+`40` (the runner's own timeout) stays `40`, and anything else is `20`, because the CLI can't
+choose a meaningful exit code and can't distinguish "could not solve it" from "model unreachable"
+(so a model outage is currently acked rather than retried: a known gap). Because a run can last
+3 hours, past Pub/Sub's 600s ack-deadline cap, a background heartbeat extends the lease every
+5 minutes. The ScaledJob runs with `backoffLimit = 0` and `restartPolicy = "Never"`, so a
+non-zero exit never starts another pod.
 
 ---
 

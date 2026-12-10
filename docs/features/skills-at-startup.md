@@ -13,14 +13,14 @@ work, from `nicolasances/skills-coding`, at the start of every run.
 - `--global` makes the skills apply to whichever repo is cloned into `/workspace`. The install
   runs as the `agent` user, so it lands in `/home/agent`.
 - The repo is public: no credentials, only outbound access to GitHub.
-- If the install fails (non-zero exit, or `npx` missing), the run exits with code `30`
-  (infra failure, retryable), reported to ape-tasks as `ERRORED` / `SKILLS_INSTALL_FAILED`. The agent is never started without skills, and there is no
+- If the install fails (non-zero exit, or `npx` missing), the run exits with code `31`
+  (`SKILLS_INSTALL_FAILED`, nacked and retryable), reported to ape-tasks as `ERRORED` / `SKILLS_INSTALL_FAILED`. The agent is never started without skills, and there is no
   baked-in fallback copy.
 - The resolved commit is not recorded. Runs are not reproducible with respect to skills.
 
 ## Where
-- `runner/skills.py` — `install_skills()`, `SkillsInstallError`
-- `runner/main.py` — calls it after `STARTED`, maps the error to exit code 30
+- `runner/util/skills.py` — `install_skills()`, `SkillsInstallError`
+- `runner/outcome.py` — maps `SkillsInstallError` to exit code 31
 - `Dockerfile` — installs only the `skills` CLI, not the skills themselves
 - Tests: `tests/skills/test_skills.py`, `tests/test_main.py`
 - Design: [`concept.md` §3.5](../concept.md#35-skills--pinned-not-latest), issue #10

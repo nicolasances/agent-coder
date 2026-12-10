@@ -1,8 +1,8 @@
 # Agent run
 
 ## What it does
-Runs the agent CLI (Claude Code today) against the cloned repo and returns its exit code as
-the container's exit code.
+Runs the agent CLI (Claude Code today) against the cloned repo and maps its outcome onto the
+[exit code taxonomy](../concept.md#45-exit-code-taxonomy), which becomes the container's exit code.
 
 ## Behaviour
 - The prompt is fixed: `/implement issue <issueURL>`. Only the issue varies between runs.
@@ -15,12 +15,15 @@ the container's exit code.
   `<id>+<login>@users.noreply.github.com` if there is none. If the lookup fails, the run stops as
   an infra failure (exit 30, the message is nacked) and the agent never starts.
 - **Missing base branch (issue #18).** If the clone fails because the base branch does not exist,
-  the message is printed to stdout and the run ends with exit 20 (task failure, acked): a retry
-  cannot fix it. Other clone errors remain infra failures (exit 30, nacked).
-- **Status reporting (issue #20).** The exit code drives the final update to ape-tasks: after
-  exit 0 the runner looks up the open PR for the issue and posts `COMPLETED` with its URL (or
-  `ERRORED` / `PR_NOT_FOUND`); any other code posts `ERRORED` with the matching error code. See
-  [Task status updates](./task-status-updates.md).
+  the run ends with exit 23 (`BASE_BRANCH_NOT_FOUND`, acked): a retry cannot fix it. Other clone
+  errors remain infra failures (exit 30, nacked).
+- **Exit code of the agent CLI.** The CLI cannot choose a meaningful exit code, so only `0` and `40`
+  (the runner's own timeout) are kept. Any other code is a task failure (exit 20, acked).
+- **PR check.** After a successful agent run (CLI exit 0) the runner looks up the open PR for the
+  issue. If there is none, the run ends with exit 11 (`PR_NOT_FOUND`, acked), not 0.
+- **Status reporting (issue #20).** The exit code drives the final update to ape-tasks: exit 0
+  posts `COMPLETED` with the PR URL; any other code posts `ERRORED` with the code's name as
+  `errorCode`. See [Task status updates](./task-status-updates.md).
 - Each stdout line is parsed and the LLM's message is echoed to the container's stdout.
 - Running before `initialize()` raises a `ValueError`.
 - The harness is an abstraction (`Harness`) with one implementation, `Claude`. A new CLI
