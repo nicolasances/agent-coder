@@ -1,5 +1,7 @@
 # F01 — Agent reasoning stream
 
+![Status](https://img.shields.io/badge/status-implemented-brightgreen?style=flat-square)
+
 > Status: implemented (issue #24). Written 2026-12-19.
 > Source idea: ape-tasks [`F03-agent-reasoning-stream.md`](https://github.com/nicolasances/ape-tasks/blob/main/docs/features/F03-agent-reasoning-stream.md),
 > §4.6 "Contract for agents" and §5.1 "Agent event". ape-tasks' side (`POST /tasks/{taskId}/events`) is done (ape-tasks #11).
