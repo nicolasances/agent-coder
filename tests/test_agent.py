@@ -5,6 +5,7 @@ import pytest
 import runner.agent as agent_module
 from runner.agent import Agent, SIGTERM_STREAM_FLUSH_SECONDS, STREAM_FLUSH_SECONDS
 from runner.api.storage.agent_data import TaskSpecParsingError
+from runner.events.stream import EventStream
 from runner.git.gitops import BaseBranchNotFoundError
 from runner.model.exit_codes import EXIT_OK, EXIT_PR_NOT_FOUND, EXIT_TASK_FAILED, EXIT_TIMEOUT, EXIT_MALFORMED_TASK, EXIT_BASE_BRANCH_NOT_FOUND, EXIT_INFRA_FAILURE, EXIT_SIGTERM
 from runner.model.task import TaskSpec
@@ -12,7 +13,7 @@ from runner.model.task import TaskSpec
 TASK = TaskSpec("t-1", "https://github.com/o/r", "https://github.com/o/r/issues/1")
 
 
-class FakeStream:
+class FakeStream(EventStream):
 
     def __init__(self, task_id):
         self.task_id = task_id
