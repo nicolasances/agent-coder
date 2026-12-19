@@ -321,6 +321,14 @@ structured, real-time channel; `trace.json` stays the cheap, unstructured, after
 one. Keyed by `task_id` like the Result File, so it inherits the same retry-overwrite
 question — see OQ-12.
 
+**Update 2026-12-19 (issue #24) — the structured, real-time channel now exists, without the
+seam.** The harness adapter now maps each CLI line to harness-agnostic events
+(`Harness.to_events()`, the `parse()` above), and the runner posts them in batches to ape-tasks
+(`POST /tasks/{taskId}/events`), which keeps them in a Valkey stream and serves them over SSE.
+There is no `EventSink` seam: ape-tasks is the only consumer, so the transport is a direct HTTP
+client, like the status updates. The vocabulary is ape-tasks' (its F03 §5.1), not §4.2 below. See
+[F01 Agent reasoning stream](features/F01-agent-reasoning-stream.md).
+
 ### 3.5 Skills — pinned, not latest
 
 The Skill Pack tells the agent *how* to work. Three ways to get it into a run:
@@ -498,6 +506,12 @@ resolved.
 ```
 
 `seq` is monotonic per run so a consumer can detect gaps and reorder.
+
+> **Superseded 2026-12-19 (issue #24).** The events actually emitted follow ape-tasks'
+> vocabulary: `run.started`, `thinking`, `text`, `tool_call`, `tool_result`, `notice`,
+> `run.ended`, with `runId`, `seq`, `ts` and `kind` as common fields. See
+> [F01 Agent reasoning stream](features/F01-agent-reasoning-stream.md). The table below is
+> kept as the original design.
 
 **v1 event types:**
 
@@ -906,7 +920,7 @@ document is actionable rather than aspirational.
 
 | Location | Today | Needed |
 |---|---|---|
-| `runner/harness/harness.py` | `Harness` protocol has only `build_command()`. It abstracts *launching* a CLI but not *reading* one. | A `parse()` counterpart producing `AgentEvent`s (§3.4, §4.2). |
+| `runner/harness/harness.py` | **Done (2026-12-19, issue #24).** `Harness.to_events()` and `usage()` read the CLI's output; the Claude adapter maps it to ape-tasks' event kinds, published on the run's event stream. | — |
 | `runner/main.py:17-25` | Parses Claude Code's `stream-json` shape inline — `type == "assistant"`, `message.content[0]`, `thinking`/`text`. | Move into the Claude adapter. This is the leak `parse()` fixes; pointing the runner at another CLI today breaks it. |
 | `runner/main.py` | **Done (2026-09-03).** `resolve_task()` reads `TASK_ID`, derives the bucket from `GCP_PID`, fetches `coder/{task_id}/task.json` via `runner/gcp_storage.py`, and builds the harness command from the fixed `/implement issue <issueURL>` prompt (2026-09-06, issue #5 — previously from a free-form `task.prompt`). `run_command()` is also given the `trace.json` destination (§3.4). | Still missing: clone, branch, skills, commit, push, PR, `RunResult` — the rest of the lifecycle in §3.1. |
 | `runner/harness/harness.py` | **Done (2026-09-06, issue #5).** `build_prompt()` builds the one prompt this container can issue, `/implement issue <issueURL>`, from a template in the base class shared by every harness (§4.1). `build_command()`'s signature is unchanged. Covered by `tests/harness/test_harness.py`. | A second harness may want to phrase this differently — at which point the template moves down into each adapter. |

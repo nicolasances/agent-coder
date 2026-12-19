@@ -1,6 +1,6 @@
 # F01 — Agent reasoning stream
 
-> Status: to do. Written 2026-12-19.
+> Status: implemented (issue #24). Written 2026-12-19.
 > Source idea: ape-tasks [`F03-agent-reasoning-stream.md`](https://github.com/nicolasances/ape-tasks/blob/main/docs/features/F03-agent-reasoning-stream.md),
 > §4.6 "Contract for agents" and §5.1 "Agent event". ape-tasks' side (`POST /tasks/{taskId}/events`) is done (ape-tasks #11).
 
@@ -104,9 +104,10 @@ The runner emits a `notice` for the moments a viewer would otherwise have to gue
 | Moment | Level | Text (meaning) |
 |---|---|---|
 | Idempotency skip | `info` | An open PR already exists for the issue, the agent isn't run. |
-| Timeout | `warn` | The run timed out, the agent is being stopped. |
-| SIGTERM | `warn` | The run was interrupted, the task will be redelivered. |
-| Any failure that ends the run with a non-zero exit code outside the agent (clone, missing base branch, malformed Task File, git identity lookup, unexpected exception, no PR found after a successful agent run) | `error` | The exit code's fixed sentence, or the exception text when there is one. Same text as the `errorMessage` of the status update. |
+| Any run that ends with a non-zero exit code, just before `run.ended` | `warn` for `TIMEOUT` and `SIGTERM`, `error` otherwise | The exception text when there is one, otherwise the exit code's fixed sentence. Same text as the `errorMessage` of the status update. |
+
+Ending every unsuccessful run with a notice (rather than only failures outside the agent) keeps
+the rule in one place, the end of the stream, and covers timeout and SIGTERM with it.
 
 ### 4.4 Mapping the harness output (Claude Code adapter)
 
@@ -184,6 +185,20 @@ scrubbed, and each match is replaced with `[REDACTED]`:
   echoed to stdout. If the live stream has gaps, `trace.json` is the full record.
 - Exit codes, ack/nack and the status updates don't change. The only visible change is the order:
   the stream is flushed (bounded, §4.5) before the final status update.
+
+### 4.8 Where
+
+- `runner/events/stream.py`: `EventStream`, the run's events: `runId`/`seq`, the queue, the background sender, the flush.
+- `runner/events/redaction.py`: `Redactor`, secrets, token shapes, `.env` files.
+- `runner/events/limits.py`: `limit_size()`, the size limits.
+- `runner/model/agent_event.py`: the event kinds and notice levels.
+- `runner/api/ape_tasks.py`: `ApeTasksClient.append_events()`, `AppendResult`.
+- `runner/harness/claude.py`: `Claude.to_events()`, `Claude.usage()`, the mapping of Claude Code's output.
+- `runner/harness/harness.py`: `Harness.run_task()` publishes each line's events.
+- `runner/agent.py`: `run.started` and the idempotency-skip notice.
+- `runner/main.py`: `Runner._end_stream()`, `run.ended` on every path and the bounded flush.
+- `runner/gcp/gcp_secrets.py`: `SecretManager.loaded_values()`, the secrets to mask.
+- Tests: `tests/events/`, `tests/api/test_ape_tasks_events.py`, `tests/harness/test_claude_events.py`, `tests/test_main.py`.
 
 ## 5. Technical Decisions
 

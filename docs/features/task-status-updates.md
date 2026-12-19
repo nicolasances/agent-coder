@@ -58,6 +58,9 @@ The `errorCode` is the **name** of the run's exit code, from the table in
   ape-tasks allows `ERRORED → STARTED`, and `STARTED → STARTED`. The same goes for `SKILLS_INSTALL_FAILED`
   and `SIGTERM`, which are also nacked.
 - The status and the ack/nack decision come from the same exit code, so they can't disagree.
+- Just before the final update, the run's event stream is ended and flushed (at most 10 s, 3 s on
+  SIGTERM), see [F01 Agent reasoning stream](./F01-agent-reasoning-stream.md). The same API key
+  (with the extra scope `task:events:write`) and base URL are used for it.
 
 ### SIGTERM
 After the nack and before exiting, `SigtermGuard.handle()` posts `ERRORED` (`SIGTERM`, "Run
@@ -74,12 +77,12 @@ Updates are posted in local mode too, through the same code path. A task unknown
 logs a 404. Local runs therefore need `APE_TASKS_API_URL` and access to the secret.
 
 ## Where
-- `runner/ape_tasks.py` — `ApeTasksClient.post_update()`, `ape_tasks_api_url()`, `utc_timestamp()`
+- `runner/api/ape_tasks.py` — `ApeTasksClient.post_update()`, `utc_timestamp()`
 - `runner/model/exit_codes.py` — the exit code table: name (`errorCode`), fixed message, ack/nack
-- `runner/outcome.py` — `exit_code_from_exception()`
+- `runner/outcome.py` — `exit_code_from_exception()`, `exception_message()`
 - `runner/util/results.py` — `ApeReporter`
 - `runner/main.py` — `execute_task()`, `run_started_task()`
-- `runner/shutdown.py` — `SigtermGuard.handle()`
+- `runner/util/shutdown.py` — `SigtermGuard.handle()`
 - `runner/git/pr_check.py` — `find_open_pr_url_for_issue()`
 - `runner/harness/harness.py` — `base_secrets`
 - Tests: `tests/test_ape_tasks.py`, `tests/test_main.py`, `tests/test_shutdown.py`, `tests/git/test_pr_check.py`
