@@ -1,7 +1,7 @@
 from runner.agent import AgentRunResult
 from runner.api.ape_tasks import ApeTasksClient
 from runner.model.exit_codes import EXIT_OK
-from runner.outcome import exit_code_from_exception
+from runner.outcome import exception_message, exit_code_from_exception
 
 class ApeReporter: 
     """Class that acts as a façade for Ape and is responsible for knowing what to report based on different scenarios."""
@@ -25,7 +25,4 @@ class ApeReporter:
         if not task_id: 
             return
 
-        # The argument of a SystemExit is an exit status, not a message
-        message = None if isinstance(exception, SystemExit) else str(exception) or None
-
-        self.ape.report_errored(task_id, exit_code_from_exception(exception), message)
+        self.ape.report_errored(task_id, exit_code_from_exception(exception), exception_message(exception))

@@ -35,6 +35,7 @@ class HarnessInit:
 
 class Harness(ABC):
 
+    name: str                                   # How the harness is named in the event stream (run.started).
     initialized: bool = False
     _proc: subprocess.Popen | None = None
     harness_config: HarnessInit
@@ -59,6 +60,11 @@ class Harness(ABC):
         """
         ...
     
+    @abstractmethod
+    def resolved_model(self) -> str:
+        """The model the harness runs with: the one asked for, or the harness's default."""
+        ...
+
     @abstractmethod
     def build_command(self, prompt: str, model: str | None) -> list[str]: 
         ...

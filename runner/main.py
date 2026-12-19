@@ -3,8 +3,9 @@ from typing import Callable
 
 from runner.agent import Agent
 from runner.api.ape_tasks import ApeTasksClient
+from runner.events.stream import EventStream
 from runner.model.exit_codes import EXIT_INFRA_FAILURE
-from runner.outcome import exit_code_from_exception
+from runner.outcome import exception_message, exit_code_from_exception
 from runner.util.ack import QueueAcker
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import TaskQueue
@@ -14,6 +15,11 @@ from runner.util.shutdown import SigtermGuard
 # Internal bound on one run (US-05). Kubernetes' activeDeadlineSeconds (3h15m) is only the backstop.
 DEFAULT_TASK_TIMEOUT_SECONDS = 10800
 AGENT_NAME = "coder"
+
+# How long the end of a run waits for the event stream to be sent, before the final status update.
+# Shorter on SIGTERM, so that the flush and the ERRORED update fit in Kubernetes' termination grace period.
+STREAM_FLUSH_SECONDS = 10
+SIGTERM_STREAM_FLUSH_SECONDS = 3
 
 class Runner: 
 
@@ -42,6 +48,7 @@ class Runner:
         heartbeat = None
         task_id = ""
         agent = None
+        stream = None
 
         try: 
 
@@ -49,14 +56,19 @@ class Runner:
 
             self.ape.report_started(task_id)
 
+            # Lets the run be followed live in ape-tasks. Best effort: it never fails the run.
+            stream = EventStream(self.ape, task_id)
+            stream.start()
+
             # A run outlives Pub/Sub's 600s ack-deadline cap, so keep the lease alive until it ends.
             heartbeat = LeaseHeartbeat(self.queue.extend, HEARTBEAT_INTERVAL_SECONDS)
             heartbeat.start()
 
-            agent = Agent(agent_name=AGENT_NAME, task_id=task_id, timeout_seconds=self.task_timeout)
+            agent = Agent(agent_name=AGENT_NAME, task_id=task_id, timeout_seconds=self.task_timeout, events=stream)
 
             result = agent.run()
 
+            self._end_stream(stream, result.exit_code, None, STREAM_FLUSH_SECONDS)
             self.ape_reporter.report(result)
             self.queue_acker.ack_or_nack(result)
 
@@ -66,6 +78,7 @@ class Runner:
             print(f"Failure while running task: {e}", flush=True)
             exit_code = exit_code_from_exception(e)
             self.queue_acker.ack_or_nack_exception(e)
+            self._end_stream(stream, exit_code, exception_message(e), STREAM_FLUSH_SECONDS)
             self.ape_reporter.report_exception(task_id, e)
 
         except SystemExit as e: 
@@ -76,6 +89,7 @@ class Runner:
                 agent.stop()
 
             self.queue_acker.ack_or_nack_exception(e)
+            self._end_stream(stream, exit_code, None, SIGTERM_STREAM_FLUSH_SECONDS)
             self.ape_reporter.report_exception(task_id, e)
 
         finally: 
@@ -83,6 +97,16 @@ class Runner:
                 heartbeat.stop()
 
         return exit_code
+
+    @staticmethod
+    def _end_stream(stream: EventStream | None, exit_code: int, message: str | None, flush_seconds: float) -> None:
+        """End the run's event stream and send what is left of it. Nothing to end if the run never got a task."""
+
+        if stream is None:
+            return
+
+        stream.run_ended(exit_code, message)
+        stream.close(flush_seconds)
 
 
 

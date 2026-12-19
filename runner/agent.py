@@ -5,6 +5,8 @@ from runner.model.task import TaskSpec
 from runner.model.exit_codes import EXIT_OK, EXIT_PR_NOT_FOUND, map_harness_exit
 from runner.git.gitops import GitOps
 from runner.api.storage.agent_data import TaskDataStorage
+from runner.events.stream import EventStream
+from runner.model.agent_event import LEVEL_INFO
 from runner.harness.claude import Claude
 from runner.harness.harness import HarnessInit
 
@@ -17,12 +19,13 @@ class AgentRunResult:
 
 class Agent: 
 
-    def __init__(self, agent_name: str, task_id: str, timeout_seconds: int): 
+    def __init__(self, agent_name: str, task_id: str, timeout_seconds: int, events: EventStream): 
 
         self.agent_name = agent_name
         self.timeout_seconds = timeout_seconds
         self.task_id = task_id
         self.harness = None
+        self.events = events
 
         self.task_data_storage = TaskDataStorage(agent_name=agent_name, task_id=task_id)
 
@@ -30,17 +33,22 @@ class Agent:
 
         pr = None
 
+        self.harness = Claude()
+
+        self.events.run_started(self.agent_name, self.harness.name, self.harness.resolved_model())
+
         task = self.task_data_storage.get_task()
 
         git = GitOps(repoURL=task.repo_url, branch=task.base_branch)
         
-        self.harness = Claude().initialize(HarnessInit(self.task_data_storage, git))
+        self.harness.initialize(HarnessInit(self.task_data_storage, git))
     
         # Idempotency: a redelivered message must not start a second 3 hour run for the same issue
         existing_pr = git.find_open_pr_url_for_issue(task.issue_url)
 
         if existing_pr:
             print(f"An open PR already exists for {task.issue_url}: skipping the run.", flush=True)
+            self.events.notice(LEVEL_INFO, f"An open PR already exists for {task.issue_url}: the agent is not run.")
             return AgentRunResult(EXIT_OK, task, existing_pr)
 
         git.clone_repo()

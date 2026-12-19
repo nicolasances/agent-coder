@@ -5,7 +5,15 @@ import json
 from .harness import Harness
 
 
+DEFAULT_MODEL = "sonnet"
+
+
 class Claude(Harness): 
+
+    name = "claude-code"
+
+    def resolved_model(self) -> str:
+        return self.model or DEFAULT_MODEL
     
     def get_secrets_names(self) -> list[str]: 
         return [
@@ -52,7 +60,7 @@ class Claude(Harness):
     
     def build_command(self, prompt: str, model: str | None, permission_mode: str = "auto"): 
 
-        chosen_model = model if model else "sonnet"
+        chosen_model = model if model else DEFAULT_MODEL
         
         cmd = [
             "claude", 
