@@ -3,9 +3,8 @@ from typing import Callable
 
 from runner.agent import Agent
 from runner.api.ape_tasks import ApeTasksClient
-from runner.events.stream import EventStream
 from runner.model.exit_codes import EXIT_INFRA_FAILURE
-from runner.outcome import exception_message, exit_code_from_exception
+from runner.outcome import exit_code_from_exception
 from runner.util.ack import QueueAcker
 from runner.util.lease import HEARTBEAT_INTERVAL_SECONDS, LeaseHeartbeat
 from runner.pubsub.task_queue import TaskQueue
@@ -15,6 +14,7 @@ from runner.util.shutdown import SigtermGuard
 # Internal bound on one run (US-05). Kubernetes' activeDeadlineSeconds (3h15m) is only the backstop.
 DEFAULT_TASK_TIMEOUT_SECONDS = 10800
 AGENT_NAME = "coder"
+
 class Runner: 
 
     def __init__(self): 
@@ -42,7 +42,6 @@ class Runner:
         heartbeat = None
         task_id = ""
         agent = None
-        stream = None
 
         try: 
 
@@ -84,6 +83,7 @@ class Runner:
                 heartbeat.stop()
 
         return exit_code
+
 
 if __name__ == "__main__":
 

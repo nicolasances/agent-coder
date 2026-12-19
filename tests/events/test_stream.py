@@ -34,7 +34,7 @@ def new_stream(ape, **kwargs) -> EventStream:
     options = {"batch_interval_seconds": 0.01, "retry_delays_seconds": (0, 0, 0), "redactor": Redactor(lambda: [])}
     options.update(kwargs)
 
-    return EventStream(ape, "2026.12.19-abc", **options)
+    return EventStream("2026.12.19-abc", ape=ape, **options)
 
 
 # ------------------------------------------------------------------------------------------------------

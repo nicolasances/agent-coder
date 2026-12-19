@@ -36,8 +36,8 @@ def event_timestamp() -> str:
 class EventStream:
     """The events of one run of a task. Thread-safe: events can be produced from any thread."""
 
-    def __init__(self, task_id: str, redactor: Redactor | None = None, batch_interval_seconds: float = BATCH_INTERVAL_SECONDS, retry_delays_seconds: tuple = RETRY_DELAYS_SECONDS, queue_size: int = QUEUE_SIZE):
-        self.ape = ApeTasksClient()
+    def __init__(self, task_id: str, ape: ApeTasksClient | None = None, redactor: Redactor | None = None, batch_interval_seconds: float = BATCH_INTERVAL_SECONDS, retry_delays_seconds: tuple = RETRY_DELAYS_SECONDS, queue_size: int = QUEUE_SIZE):
+        self.ape = ape or ApeTasksClient()
         self.task_id = task_id
         self.run_id = str(uuid.uuid4())
         self.redactor = redactor or Redactor()
