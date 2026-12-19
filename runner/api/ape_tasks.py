@@ -1,4 +1,5 @@
-"""Client for ape-tasks' task status updates (docs/features/task-status-updates.md).
+"""Client for ape-tasks: task status updates (docs/features/task-status-updates.md) and the agent
+reasoning stream (docs/features/F01-agent-reasoning-stream.md).
 
 Deliberately a direct HTTP client, not behind an EventSink seam (docs/concept.md §3.4).
 Reporting is best effort: a failed call is logged and never raised, so it can neither
@@ -7,6 +8,7 @@ change the exit code of a run nor the ack/nack decision.
 
 import json
 import os
+from enum import Enum
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -21,6 +23,16 @@ STATUS_ERRORED = "ERRORED"
 DEFAULT_TIMEOUT_SECONDS = 10
 SECRET_NAME_APE_API_KEY = "agent-coder-ape-api-key"
 ENV_APE_TASKS_API_URL = "APE_TASKS_API_URL"
+
+class AppendResult(Enum):
+    """What happened to a batch of events, as far as the sender needs to know."""
+
+    ACCEPTED = "accepted"
+    FAILED_TEMPORARILY = "failed_temporarily"   # 5xx, network error, timeout: worth retrying
+    REJECTED = "rejected"                       # the batch itself is wrong (400, 413): retrying can't help
+    REFUSED = "refused"                         # bad key, missing scope or unknown task (401, 403, 404): no later batch will do better
+
+REFUSED_HTTP_CODES = (401, 403, 404)
 
 def utc_timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -64,6 +76,32 @@ class ApeTasksClient:
         print(f"Posted ape-tasks update '{status}' for task '{task_id}'.", flush=True)
 
         return True
+
+    def append_events(self, task_id: str, events: list[dict], timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> AppendResult:
+        """POST one batch of events to the task's stream. One attempt: retrying is the caller's decision."""
+
+        url = f"{self.base_url}/tasks/{task_id}/events"
+        body = json.dumps({"events": events}).encode("utf-8")
+        request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"})
+
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_seconds):
+                pass
+
+        except urllib.error.HTTPError as e:
+            print(f"ape-tasks events for task '{task_id}' failed: HTTP {e.code} {e.read().decode(errors='replace')}", flush=True)
+
+            if e.code in REFUSED_HTTP_CODES:
+                return AppendResult.REFUSED
+
+            return AppendResult.FAILED_TEMPORARILY if e.code >= 500 else AppendResult.REJECTED
+
+        except Exception as e:
+            print(f"ape-tasks events for task '{task_id}' failed: {e}", flush=True)
+
+            return AppendResult.FAILED_TEMPORARILY
+
+        return AppendResult.ACCEPTED
 
     def report_started(self, task_id: str) -> None:
         """Post STARTED. Best effort: the client logs a failure and never raises."""

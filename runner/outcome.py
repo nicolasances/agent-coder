@@ -23,3 +23,13 @@ def exit_code_from_exception(exception: Exception | SystemExit) -> int:
         return EXIT_SKILLS_INSTALL_FAILED
 
     return EXIT_INFRA_FAILURE
+
+
+def exception_message(exception: Exception | SystemExit) -> str | None:
+    """What to tell about a failure: the exception's text, or None to use the exit code's fixed sentence.
+    The argument of a SystemExit is an exit status, not a message."""
+
+    if isinstance(exception, SystemExit):
+        return None
+
+    return str(exception) or None

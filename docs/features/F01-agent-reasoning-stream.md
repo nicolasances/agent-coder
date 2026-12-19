@@ -1,6 +1,8 @@
 # F01 — Agent reasoning stream
 
-> Status: to do. Written 2026-12-19.
+![Status](https://img.shields.io/badge/status-implemented-brightgreen?style=flat-square)
+
+> Status: implemented (issue #24). Written 2026-12-19.
 > Source idea: ape-tasks [`F03-agent-reasoning-stream.md`](https://github.com/nicolasances/ape-tasks/blob/main/docs/features/F03-agent-reasoning-stream.md),
 > §4.6 "Contract for agents" and §5.1 "Agent event". ape-tasks' side (`POST /tasks/{taskId}/events`) is done (ape-tasks #11).
 
@@ -104,9 +106,10 @@ The runner emits a `notice` for the moments a viewer would otherwise have to gue
 | Moment | Level | Text (meaning) |
 |---|---|---|
 | Idempotency skip | `info` | An open PR already exists for the issue, the agent isn't run. |
-| Timeout | `warn` | The run timed out, the agent is being stopped. |
-| SIGTERM | `warn` | The run was interrupted, the task will be redelivered. |
-| Any failure that ends the run with a non-zero exit code outside the agent (clone, missing base branch, malformed Task File, git identity lookup, unexpected exception, no PR found after a successful agent run) | `error` | The exit code's fixed sentence, or the exception text when there is one. Same text as the `errorMessage` of the status update. |
+| Any run that ends with a non-zero exit code, just before `run.ended` | `warn` for `TIMEOUT` and `SIGTERM`, `error` otherwise | The exception text when there is one, otherwise the exit code's fixed sentence. Same text as the `errorMessage` of the status update. |
+
+Ending every unsuccessful run with a notice (rather than only failures outside the agent) keeps
+the rule in one place, the end of the stream, and covers timeout and SIGTERM with it.
 
 ### 4.4 Mapping the harness output (Claude Code adapter)
 
@@ -149,8 +152,9 @@ The runner emits a `notice` for the moments a viewer would otherwise have to gue
   dropped or given up).
 - **End of the run.** After `run.ended` is queued, the runner flushes the queue before posting the
   final status update, for at most **10 s**. What isn't sent by then is dropped and logged.
-- **SIGTERM.** `run.ended` (outcome `SIGTERM`) is queued and flushed for at most **3 s**, so the
-  flush and the 5 s `ERRORED` update both fit in Kubernetes' termination grace period.
+- **SIGTERM.** The agent is stopped first, then `run.ended` (outcome `SIGTERM`) is queued and
+  flushed for at most **3 s**, before the nack and the 5 s `ERRORED` update, so that everything fits
+  in Kubernetes' termination grace period.
 - Failures are logged with the HTTP status and body. The API key is never logged.
 
 ### 4.6 Redaction and truncation (agent-side, before queueing)
@@ -185,6 +189,19 @@ scrubbed, and each match is replaced with `[REDACTED]`:
 - Exit codes, ack/nack and the status updates don't change. The only visible change is the order:
   the stream is flushed (bounded, §4.5) before the final status update.
 
+### 4.8 Where
+
+- `runner/events/stream.py`: `EventStream`, the run's events: `runId`/`seq`, the queue, the background sender, the flush.
+- `runner/events/redaction.py`: `Redactor`, secrets, token shapes, `.env` files.
+- `runner/events/limits.py`: `limit_size()`, the size limits.
+- `runner/model/agent_event.py`: the event kinds and notice levels.
+- `runner/api/ape_tasks.py`: `ApeTasksClient.append_events()`, `AppendResult`.
+- `runner/harness/claude.py`: `Claude.to_events()`, `Claude.usage()`, the mapping of Claude Code's output.
+- `runner/harness/harness.py`: `Harness.run_task()` publishes each line's events.
+- `runner/agent.py`: `Agent` owns the run's stream: `run.started`, the idempotency-skip notice, and `run.ended` with the bounded flush on every path (`Agent.run()`, `_end_stream()`). Exceptions are passed on to the `Runner`, which reports them and acks or nacks.
+- `runner/gcp/gcp_secrets.py`: `SecretManager.loaded_values()`, the secrets to mask.
+- Tests: `tests/events/`, `tests/api/test_ape_tasks_events.py`, `tests/harness/test_claude_events.py`, `tests/test_agent.py`.
+
 ## 5. Technical Decisions
 
 | # | Decision | Rationale |
@@ -213,7 +230,7 @@ scrubbed, and each match is replaced with `[REDACTED]`:
 | # | Criterion | Notes |
 |---|-----------|-------|
 | SC-01 | Recorded Claude Code `stream-json` lines map to the expected events: one per content block, in order; tool results linked by `toolCallId`; non-JSON, system and empty lines give none. | Table-driven unit tests over sample lines. |
-| SC-02 | In every way a run can end (success, idempotency skip, no change, PR not found, task failure, clone/base branch failure, malformed Task File, unexpected exception, timeout, SIGTERM), `run.started` is the first event, `run.ended` the last, there's exactly one of each, and `exitCode`/`outcome` match the run's exit code. | Unit tests at the runner level with a fake sender. |
+| SC-02 | In every way a run can end (success, idempotency skip, no change, PR not found, task failure, clone/base branch failure, malformed Task File, unexpected exception, timeout, SIGTERM), `run.started` is the first event, `run.ended` the last, there's exactly one of each, and `exitCode`/`outcome` match the run's exit code. | Unit tests on `Agent` with a fake stream (`tests/test_agent.py`). |
 | SC-03 | `seq` starts at 0 and goes up by one per produced event. A dropped event leaves a gap. A new run has a new `runId`. | |
 | SC-04 | The sender batches about every 500 ms, never more than 200 events or 90 KB per batch, and sends in `seq` order. | Unit tests with a fake HTTP server or client. |
 | SC-05 | 5xx, network errors and timeouts are retried 3 times with backoff, then dropped. 400/413 are not retried. 401/403/404 switch streaming off for the run and log once. | |

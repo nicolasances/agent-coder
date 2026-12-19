@@ -10,6 +10,8 @@ is gone.
 - When the agent exits, the trace is written as a JSON array to
   `gs://{GCP_PID}-agents-data/coder/{TASK_ID}/trace.json` (e.g. `coder/2026.11.29-3f9a1c7e/trace.json`, in the same Task Folder as `task.json`).
 - Writing the trace is best-effort. A failed write is logged and never changes the exit code.
+- The live event stream ([F01](./F01-agent-reasoning-stream.md)) may have gaps and cuts long content.
+  The trace doesn't: it stays the complete, raw record of the run.
 
 ## Where
 - `runner/harness/harness.py` — `_trace_entry()`, `_write_trace()`

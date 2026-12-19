@@ -53,4 +53,7 @@ class SecretManager:
 
         return secret_value
 
+    def loaded_values(self) -> list[str]:
+        """The values of every secret loaded so far, so that they can be kept out of what the run publishes."""
 
+        return list(self.cached_secrets.values())

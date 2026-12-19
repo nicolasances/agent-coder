@@ -25,13 +25,17 @@ Runs the agent CLI (Claude Code today) against the cloned repo and maps its outc
   posts `COMPLETED` with the PR URL; any other code posts `ERRORED` with the code's name as
   `errorCode`. See [Task status updates](./task-status-updates.md).
 - Each stdout line is parsed and the LLM's message is echoed to the container's stdout.
+- **Reasoning stream (issue #24).** Each stdout line is also mapped by the adapter to harness-agnostic
+  events (`thinking`, `text`, `tool_call`, `tool_result`, and the run's usage) and published on the
+  run's event stream to ape-tasks. The Agent emits `run.started` before the Task File is resolved.
+  See [F01 Agent reasoning stream](./F01-agent-reasoning-stream.md).
 - Running before `initialize()` raises a `ValueError`.
 - The harness is an abstraction (`Harness`) with one implementation, `Claude`. A new CLI
   means a new subclass.
 
 ## Where
 - `runner/harness/harness.py` — `Harness.run_task()`, `build_prompt()`
-- `runner/harness/claude.py` — `Claude`
+- `runner/harness/claude.py` — `Claude`, `to_events()`, `usage()`
 - `runner/git/identity.py` — `lookup_git_identity()`, `GitIdentity`
 - `runner/main.py` — `execute_task()`, where the identity is looked up
 - Tests: `tests/harness/test_harness.py`, `tests/git/test_identity.py`, `tests/test_main.py`
