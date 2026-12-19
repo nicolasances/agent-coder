@@ -74,3 +74,40 @@ def test_does_not_modify_the_event_it_was_given():
     redactor.redact(event)
 
     assert event == {"text": "s3cr3t-value-123"}
+
+
+# ------------------------------------------------------------------------------------------------------
+# .env files
+# ------------------------------------------------------------------------------------------------------
+
+def test_the_result_of_reading_a_dotenv_file_is_masked():
+    redactor = Redactor(lambda: [])
+
+    redactor.redact({"kind": "tool_call", "toolCallId": "t1", "name": "Read", "input": {"file_path": "/workspace/repo/.env"}})
+    result = redactor.redact({"kind": "tool_result", "toolCallId": "t1", "isError": False, "content": "DB_PASSWORD=hunter2"})
+
+    assert result["content"] == REDACTED
+
+
+def test_the_result_of_a_shell_command_on_a_dotenv_file_is_masked():
+    redactor = Redactor(lambda: [])
+
+    redactor.redact({"kind": "tool_call", "toolCallId": "t1", "name": "Bash", "input": {"command": "cat .env.local"}})
+
+    assert redactor.redact({"kind": "tool_result", "toolCallId": "t1", "isError": False, "content": "KEY=v"})["content"] == REDACTED
+
+
+def test_what_is_written_to_a_dotenv_file_is_masked_but_the_path_is_kept():
+    redactor = Redactor(lambda: [])
+
+    event = redactor.redact({"kind": "tool_call", "toolCallId": "t1", "name": "Write", "input": {"file_path": ".env", "content": "KEY=v"}})
+
+    assert event["input"] == {"file_path": ".env", "content": REDACTED}
+
+
+def test_results_of_other_tool_calls_are_not_masked():
+    redactor = Redactor(lambda: [])
+
+    redactor.redact({"kind": "tool_call", "toolCallId": "t1", "name": "Read", "input": {"file_path": "src/environment.ts"}})
+
+    assert redactor.redact({"kind": "tool_result", "toolCallId": "t1", "isError": False, "content": "export const x = 1"})["content"] == "export const x = 1"

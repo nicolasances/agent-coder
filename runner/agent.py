@@ -54,7 +54,7 @@ class Agent:
         git.clone_repo()
 
         # Run the harness on the task
-        harness_exit_code = self.harness.run_task(task, workdir=git.local_path, timeout_seconds=self.timeout_seconds)
+        harness_exit_code = self.harness.run_task(task, self.events, workdir=git.local_path, timeout_seconds=self.timeout_seconds)
 
         exit_code = map_harness_exit(harness_exit_code)
 

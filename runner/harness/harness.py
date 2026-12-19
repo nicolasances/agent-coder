@@ -5,6 +5,7 @@ import subprocess
 import threading
 
 from runner.api.storage.agent_data import TaskDataStorage
+from runner.events.stream import EventStream
 from runner.gcp.gcp_storage import put_object
 from runner.git.gitops import GitOps
 from runner.model.exit_codes import EXIT_TIMEOUT
@@ -74,6 +75,17 @@ class Harness(ABC):
         ...
 
     @abstractmethod
+    def to_events(self, stdout_line: str) -> list[dict]:
+        """Map one line of the CLI's output to harness-agnostic agent events (kind and kind-specific
+        fields, see runner/model/agent_event.py). Raw harness output never leaves the adapter."""
+        ...
+
+    @abstractmethod
+    def usage(self, stdout_line: str) -> dict | None:
+        """What the run cost, if this line reports it."""
+        ...
+
+    @abstractmethod
     def build_env(self, secrets: dict) -> dict:
         """Build the environment variables needed to run the harness command.
 
@@ -131,7 +143,7 @@ class Harness(ABC):
 
         return PROMPT_TEMPLATE.format(issue_url=task.issue_url)
 
-    def run_task(self, task: TaskSpec, workdir: str | None = None, timeout_seconds: float | None = None) -> int:
+    def run_task(self, task: TaskSpec, events: EventStream, workdir: str | None = None, timeout_seconds: float | None = None) -> int:
         """Run the task in a subprocess, streaming output to stdout and
         collecting every raw stdout line into a trace.
 
@@ -142,6 +154,9 @@ class Harness(ABC):
         runner's own working directory is never touched. Left as None for
         callers with no repo to operate on (e.g. tests), matching Popen's own
         default of inheriting the caller's cwd.
+
+        Each line is also mapped to agent events, published on the run's event stream so that the
+        run can be followed live (best effort: a line that fails to map is skipped).
 
         If timeout_seconds is given and elapses first, the agent subprocess is stopped
         and EXIT_TIMEOUT is returned (the trace collected so far is still written).
@@ -186,6 +201,7 @@ class Harness(ABC):
 
                 for line in stdout:
                     trace.append(self._trace_entry(line))
+                    self._publish_events(line, events)
 
                     msg = self.get_llm_message(line)
                     if msg:
@@ -229,6 +245,19 @@ class Harness(ABC):
             proc.wait(timeout=STOP_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+    def _publish_events(self, stdout_line: str, events: EventStream) -> None:
+        try:
+            for event in self.to_events(stdout_line):
+                events.publish(event)
+
+            usage = self.usage(stdout_line)
+
+            if usage is not None:
+                events.record_usage(usage)
+
+        except Exception as e:
+            print(f"Could not map a line of the agent's output to events: {e}", flush=True)
 
     @staticmethod
     def _trace_entry(stdout_line: str) -> dict:

@@ -387,3 +387,14 @@ def wait_until(condition, timeout: float = 2.0) -> bool:
         time.sleep(0.01)
 
     return False
+
+
+def test_events_are_size_limited_before_they_are_sent():
+    ape = FakeApe()
+    stream = new_stream(ape)
+
+    stream.start()
+    stream.publish({"kind": "tool_result", "toolCallId": "t", "isError": False, "content": "x" * 50_000})
+    stream.close(2)
+
+    assert ape.sent()[0]["truncated"] is True

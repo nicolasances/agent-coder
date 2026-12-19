@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 
 from runner.api.ape_tasks import ApeTasksClient, AppendResult
+from runner.events.limits import limit_size
 from runner.events.redaction import Redactor
 from runner.model.agent_event import KIND_NOTICE, KIND_RUN_ENDED, KIND_RUN_STARTED, LEVEL_ERROR, LEVEL_WARN
 from runner.model.exit_codes import EXIT_OK, EXIT_SIGTERM, EXIT_TIMEOUT, exit_code_info
@@ -126,9 +127,9 @@ class EventStream:
             print(f"Event stream: gave up sending the remaining events after {timeout_seconds}s.", flush=True)
 
     def _produce(self, event: dict) -> None:
-        """Stamp, redact and queue. A seq is used up even when the event is dropped, so the gap shows."""
+        """Redact, limit, stamp and queue. A seq is used up even when the event is dropped, so the gap shows."""
 
-        stamped = {"runId": self.run_id, "seq": self._seq, "ts": event_timestamp(), **self.redactor.redact(event)}
+        stamped = {"runId": self.run_id, "seq": self._seq, "ts": event_timestamp(), **limit_size(self.redactor.redact(event))}
         self._seq += 1
 
         try:
