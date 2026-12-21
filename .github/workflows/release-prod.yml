@@ -1,0 +1,98 @@
+name: Build and Deploy to GKE (prod)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+env:
+  PROJECT_ID: totolive
+  REGION:  europe-west1
+  PACKAGE_NAME: 'agent-coder'
+  # The KEDA ScaledJob (and its CPU/memory sizing) is defined in toto-terra-gke.
+  # This workflow only swaps the image it runs.
+  GKE_NAMESPACE: agents-prod
+  SCALEDJOB_NAME: agent-coder
+
+# Two deploys to the same ScaledJob must not race
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy to GKE
+    runs-on: ubuntu-latest
+    environment: totolive
+    
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      # The version lives in the VERSION file (single source for dev and prod).
+      - name: Compute image tag
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          echo "IMAGE_TAG=${VERSION}" >> "$GITHUB_ENV"
+          echo "IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.PACKAGE_NAME }}/${{ env.PACKAGE_NAME }}:${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.CICD_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for GCR
+        run: |
+          gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev
+
+      # Every merge to main must bump VERSION: released tags are immutable.
+      - name: Fail if image tag already exists
+        run: |
+          if gcloud artifacts docker images describe "$IMAGE" >/dev/null 2>&1; then
+            echo "::error::Image tag $IMAGE_TAG already exists in the registry. Bump the VERSION file before merging to main."
+            exit 1
+          fi
+
+      - name: Build Docker image
+        run: docker build -t "$IMAGE" .
+
+      - name: Push Docker image
+        run: docker push "$IMAGE"
+
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          project_id: ${{ vars.GKE_PROJECT_ID }}
+          cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
+          location: ${{ vars.GKE_CLUSTER_LOCATION }}
+
+      - name: Check that the ScaledJob exists
+        run: |
+          if ! kubectl -n ${{ env.GKE_NAMESPACE }} get scaledjob ${{ env.SCALEDJOB_NAME }} >/dev/null 2>&1; then
+            echo "::error::ScaledJob ${{ env.SCALEDJOB_NAME }} not found in namespace ${{ env.GKE_NAMESPACE }}. It is created by toto-terra-gke (workloads/agent-coder.tf): apply it before deploying."
+            exit 1
+          fi
+
+      # `kubectl set image` does not work on KEDA custom resources, so patch the
+      # ScaledJob's pod template directly. Container 0 is the agent-coder container.
+      - name: Deploy to GKE (patch ScaledJob image)
+        run: |
+          kubectl -n ${{ env.GKE_NAMESPACE }} patch scaledjob ${{ env.SCALEDJOB_NAME }} --type=json \
+            -p "[{\"op\":\"replace\",\"path\":\"/spec/jobTargetRef/template/spec/containers/0/image\",\"value\":\"$IMAGE\"}]"
+
+      - name: Deployment successful
+        run: |
+          echo "✅ ScaledJob image updated!"
+          echo "ScaledJob: ${{ env.SCALEDJOB_NAME }} (namespace ${{ env.GKE_NAMESPACE }})"
+          echo "Image: $IMAGE"
