@@ -1,17 +1,19 @@
-name: Build and Deploy to GKE
+name: Build and Deploy to GKE (dev)
 
 on:
   push:
     branches:
       - 'feature/**'
-      - main
+      - 'issue/**'
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 env:
   PROJECT_ID: totoexperiments
   REGION:  europe-west1
   PACKAGE_NAME: 'agent-coder'
-  PACKAGE_VERSION: '0.2.0'
   # The KEDA ScaledJob (and its CPU/memory sizing) is defined in toto-terra-gke.
   # This workflow only swaps the image it runs.
   GKE_NAMESPACE: agents-dev
@@ -36,6 +38,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         
+      # The version lives in the VERSION file (single source for dev and prod).
+      - name: Compute image tag
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          echo "IMAGE_TAG=${VERSION}-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_ENV"
+          echo "IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.PACKAGE_NAME }}/${{ env.PACKAGE_NAME }}:${VERSION}-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_ENV"
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -49,15 +58,10 @@ jobs:
           gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev
 
       - name: Build Docker image
-        run: |
-          docker build -t ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:${{ github.sha }} .
-          docker tag ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:${{ github.sha }} \
-                     ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:latest
+        run: docker build -t "$IMAGE" .
 
       - name: Push Docker image
-        run: |
-          docker push ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:${{ github.sha }}
-          docker push ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:latest
+        run: docker push "$IMAGE"
 
       - name: Get GKE credentials
         uses: google-github-actions/get-gke-credentials@v2
@@ -70,7 +74,6 @@ jobs:
       # ScaledJob's pod template directly. Container 0 is the agent-coder container.
       - name: Deploy to GKE (patch ScaledJob image)
         run: |
-          IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:${{ github.sha }}
           kubectl -n ${{ env.GKE_NAMESPACE }} patch scaledjob ${{ env.SCALEDJOB_NAME }} --type=json \
             -p "[{\"op\":\"replace\",\"path\":\"/spec/jobTargetRef/template/spec/containers/0/image\",\"value\":\"$IMAGE\"}]"
 
@@ -78,4 +81,4 @@ jobs:
         run: |
           echo "✅ ScaledJob image updated!"
           echo "ScaledJob: ${{ env.SCALEDJOB_NAME }} (namespace ${{ env.GKE_NAMESPACE }})"
-          echo "Image: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{env.PACKAGE_NAME}}/${{ env.PACKAGE_NAME }}:${{ github.sha }}"
+          echo "Image: $IMAGE"
