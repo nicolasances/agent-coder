@@ -246,11 +246,16 @@ What the container needs from any platform is short enough to enumerate:
    filesystem is in-memory, so the clone is charged against the job's memory limit
    alongside the agent CLI itself, and the default 512Mi limit OOMs on a repo the size of
    `nicolasances/tome`. The job is therefore deployed at 2Gi/1 CPU
-   (`.github/workflows/release-dev.yml`). Kubernetes gives `/workspace` a real
+   (set on the ScaledJob in toto-terra-gke; the workflows in `.github/workflows/` only swap the image). Kubernetes gives `/workspace` a real
    `emptyDir`, where the same requirement is a volume size rather than a memory request —
    the contract is unchanged, the way each platform satisfies it is not.
 3. Secrets injected as environment variables at execution time.
 4. Read/write access to one GCS bucket, for the Task File and the Result File.
+
+**Releasing versions.** The version lives in the `VERSION` file. Feature branches deploy to
+`agents-dev` as `<version>-<short sha>`. Every merge to `main` deploys to `agents-prod` as
+`<version>`, and the build fails if that tag already exists in the registry, so each merge
+to `main` must bump `VERSION`. Tags are exact and immutable; `:latest` is not pushed.
 
 That is the entire list. No volumes, no PVCs, no service mesh, no ingress. **Git remains
 the only I/O channel for code** — clone in, PR out; nothing about that changed. GCS carries
