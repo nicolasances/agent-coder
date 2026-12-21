@@ -44,11 +44,20 @@ there.
 
 ### Runtime: GKE, KEDA and Pub/Sub
 
-The container runs as a pod of a KEDA `ScaledJob` (`agent-coder`, namespace `agents-dev`),
-which starts pods from the backlog of a Pub/Sub subscription. KEDA does **not** hand the
+The container runs as a pod of a KEDA `ScaledJob` (`agent-coder`), which starts pods from the backlog of a Pub/Sub subscription. KEDA does **not** hand the
 message to the pod: the pod pulls its own task, with a synchronous pull of exactly one
 message. If the pull is empty (KEDA started a pod but there is nothing left), the pod logs
 it and exits `0`.
+
+There are two environments, each with its own ScaledJob, deployed by its own workflow:
+
+| Environment | Workflow | Trigger | GitHub env | GCP project | Namespace | Image tag |
+|---|---|---|---|---|---|---|
+| dev | `release-dev.yml` | `feature/**`, `issue/**` | `totoexperiments` | `totoexperiments` | `agents-dev` | `<version>-<short sha>` |
+| prod | `release-prod.yml` | `main` | `totolive` | `totolive` | `agents-prod` | `<version>` |
+
+The version is read from the `VERSION` file at the repo root. Docs-only changes
+(`docs/**`, `**.md`) do not trigger a deploy.
 
 The message is a Toto envelope (the `TotoMessage` totoms publishes, e.g. from `ape-tasks`)
 carrying the task id:
